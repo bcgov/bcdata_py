@@ -242,3 +242,15 @@ def test_bc2pg_copy_insert_date():
     finally:
         DB_CONNECTION.execute("drop table public.bcdata_copy_test")
     assert [tuple(row) for row in r] == [(1, "2026-01-02", "a"), (None, None, None)]
+
+
+def test_bc2pg_deprecated(caplog):
+    # the notice is logged (visible even though bcdata suppresses python warnings)
+    # and raised as a DeprecationWarning, before anything else is done
+    with (
+        pytest.warns(DeprecationWarning, match="bc2pg is deprecated"),
+        pytest.raises(ValueError, match="not compatible"),
+    ):
+        bcdata.bc2pg(AIRPORTS_TABLE, DB_URL, schema_only=True, append=True)
+    assert "bc2pg is deprecated" in caplog.text
+    assert "issues/270" in caplog.text
