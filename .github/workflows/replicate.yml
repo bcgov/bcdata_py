@@ -2,7 +2,7 @@ name: Replicate tables
 
 # Replicate the tables in replicate/replication.toml to the GeoParquet mirror with
 # replicate/replicate.py. Each run checks only the tables that are due (per their
-# schedule in replication.toml and the mirror's state.json), so the workflow can run
+# schedule in replication.toml and the mirror's manifest.json), so the workflow can run
 # daily whatever the tables' schedules.
 #
 # DRAFT: the schedule is commented out until a manual run has been checked. Before

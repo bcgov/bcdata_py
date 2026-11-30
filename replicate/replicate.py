@@ -1,18 +1,18 @@
 """Replicate the tables listed in replicate/replication.toml to a GeoParquet mirror.
 
 For each table that is due (per its schedule and the last check recorded in the
-destination's state.json):
+destination's manifest.json):
 
 1. download the whole table with bcdata.to_parquet to a temp file
 2. compare its content_hash, and its catalogue metadata (description, comments,
    column descriptions, catalogue record), with the file at the destination
    (footer only)
-3. unchanged: record the check in state.json
+3. unchanged: record the check in manifest.json
 4. only the catalogue metadata changed: add a "metadata" row to the table's change
    log and upload the new file (no diff: the records are the same)
 5. changed (or not yet replicated): diff the previous and new files with
    fit_changedetector, add a row to the table's change log, upload the new file,
-   then record the check in state.json
+   then record the check and describe the new file in manifest.json
 
     python replicate/replicate.py --dest s3://bucket/prefix [--tables a,b] [--force]
 
@@ -74,6 +74,34 @@ log = logging.getLogger("replicate")
 
 CONFIG_PATH = Path(__file__).resolve().parent / "replication.toml"
 DEST_ENV = "BCDATA_REPLICATION_DEST"
+
+# the mirror's index of tables, also the script's state (last check of each table)
+MANIFEST = "manifest.json"
+MANIFEST_VERSION = 1
+# order of a table's fields in the manifest: what it is, its mirror file, then its
+# replication status
+MANIFEST_FIELDS = (
+    "title",
+    "catalogue_url",
+    "license",
+    "publisher",
+    "path",
+    "size",
+    "etag",
+    "changes",
+    "feature_count",
+    "geometry_types",
+    "bbox",
+    "primary_key",
+    "schema_hash",
+    "content_hash",
+    "downloaded",
+    "replicated",
+    "status",
+    "checked",
+    "changed",
+    "last_failure",
+)
 
 # --validate: distinct from the exit code of an unhandled exception (1), so CI can
 # tell "config needs fixing" apart from "the check could not run"
@@ -255,11 +283,11 @@ def find_config_problems(text=None, table_metadata=None, wfs=None):
     return problems
 
 
-def is_due(fields, state_entry, now):
+def is_due(fields, entry, now):
     """True if the table's last successful check is older than its schedule"""
-    if not state_entry or not state_entry.get("checked"):
+    if not entry or not entry.get("checked"):
         return True
-    checked = datetime.fromisoformat(state_entry["checked"])
+    checked = datetime.fromisoformat(entry["checked"])
     return now >= checked + SCHEDULES[fields["schedule"]] - SCHEDULE_TOLERANCE
 
 
@@ -328,8 +356,9 @@ class Destination:
             f.writelines(result)
 
     def upload(self, local_path, *parts):
+        """Upload a local file, returning obstore's put result (with its e_tag)"""
         # multipart for files over 5 MB
-        obstore.put(self.store, self.key(*parts), Path(local_path))
+        return obstore.put(self.store, self.key(*parts), Path(local_path))
 
     def read_bytes(self, *parts):
         return bytes(obstore.get(self.store, self.key(*parts)).bytes())
@@ -802,7 +831,7 @@ def change_summary(table, log_table):
 
 
 def replicate_table(dest, table, fields, now, download=None, table_metadata=None):
-    """Check one table and update the mirror, returning the new state entry"""
+    """Check one table and update the mirror, returning its new manifest fields"""
     download = download or bcdata.to_parquet
     keys = key_config(table, fields, table_metadata)
     timestamp = now.strftime("%Y%m%dT%H%M%SZ")
@@ -821,11 +850,8 @@ def replicate_table(dest, table, fields, now, download=None, table_metadata=None
                     "allow_duplicates = true"
                 )
         previous_meta = dest.read_bcdata_metadata(*mirror_parts(table))
-        entry = {
-            "checked": now.isoformat(timespec="seconds"),
-            "content_hash": new_meta["content_hash"],
-            "feature_count": new_meta["feature_count"],
-        }
+        # the mirror file's fields (describe_file) change only when it is replaced
+        entry = {"checked": now.isoformat(timespec="seconds")}
 
         same_content = bool(previous_meta) and (
             previous_meta["content_hash"] == new_meta["content_hash"]
@@ -920,36 +946,113 @@ def replicate_table(dest, table, fields, now, download=None, table_metadata=None
             dest.upload(records_local, *records_parts)
         dest.upload(log_local, *change_log_parts(table))
         dest.write_json(summary, *change_summary_parts(table), sort_keys=False)
-        dest.upload(new_path, *mirror_parts(table))
+        uploaded = dest.upload(new_path, *mirror_parts(table))
+        entry.update(describe_file(table, new_path, new_meta))
+        # the object's size and ETag (as a HEAD request returns it), so readers can
+        # tell whether a copy is current without reading the file
+        entry["size"] = os.path.getsize(new_path)
+        entry["etag"] = uploaded.get("e_tag")
         entry["status"] = row["kind"]
         entry["changed"] = now.isoformat(timespec="seconds")
         return entry
+
+
+def describe_file(table, path, meta):
+    """Manifest fields describing a table's mirror file (from its footer)"""
+    fields = {
+        "path": "/".join(mirror_parts(table)),
+        "changes": "/".join(change_summary_parts(table)),
+        "feature_count": meta["feature_count"],
+        "primary_key": meta.get("primary_key"),
+        "schema_hash": meta.get("schema_hash"),
+        "content_hash": meta["content_hash"],
+        "downloaded": meta.get("downloaded"),
+    }
+    catalogue = meta.get("catalogue") or {}
+    fields["title"] = catalogue.get("title")
+    fields["catalogue_url"] = catalogue.get("url")
+    fields["license"] = catalogue.get("license")
+    fields["publisher"] = catalogue.get("publisher")
+    geo = json.loads((pq.read_metadata(path).metadata or {}).get(b"geo", b"null"))
+    if geo:
+        column = geo["columns"][geo["primary_column"]]
+        fields["geometry_types"] = column.get("geometry_types")
+        fields["bbox"] = column.get("bbox")  # absent when there are no geometries
+    return fields
+
+
+def read_manifest(dest):
+    """The destination's manifest.json, or a new (empty) one"""
+    manifest = dest.read_json(MANIFEST)
+    if not manifest:
+        return {"manifest_version": MANIFEST_VERSION, "tables": {}}
+    if manifest.get("manifest_version") != MANIFEST_VERSION:
+        raise ValueError(
+            f"{dest.url(MANIFEST)}: manifest_version {manifest.get('manifest_version')}, "
+            f"this script writes version {MANIFEST_VERSION}"
+        )
+    return manifest
+
+
+def _ordered(entry):
+    """A manifest entry with its fields in MANIFEST_FIELDS order (any others last)"""
+    order = {f: i for i, f in enumerate(MANIFEST_FIELDS)}
+    return dict(sorted(entry.items(), key=lambda kv: order.get(kv[0], len(order))))
+
+
+def write_manifest(dest, manifest, now):
+    manifest["updated"] = now.isoformat(timespec="seconds")
+    # tables sorted by name in the file (manifest["tables"] itself isn't replaced:
+    # callers hold it)
+    content = {
+        "manifest_version": manifest["manifest_version"],
+        "updated": manifest["updated"],
+        "tables": {table: _ordered(entry) for table, entry in sorted(manifest["tables"].items())},
+    }
+    dest.write_json(content, MANIFEST, sort_keys=False)
 
 
 def run(dest, config, tables=None, force=False, now=None, download=None, table_metadata=None):
     """Replicate due tables, returning {table: error message} for tables that failed"""
     # whole seconds, so the records file name and _commit_timestamp match
     now = (now or datetime.now(tz=UTC)).replace(microsecond=0)
-    state = dest.read_json("state.json")
     selected = tables or sorted(config)
     unknown = sorted(set(selected) - set(config))
     if unknown:
         raise ConfigError(f"Not in replication.toml: {unknown}")
-    due = [t for t in selected if force or is_due(config[t], state.get(t), now)]
+    manifest = read_manifest(dest)
+    entries = manifest["tables"]
+    # tables removed from replication.toml stay listed (their files are still in
+    # the mirror), marked as no longer updated
+    retired = [t for t, e in entries.items() if t not in config and e.get("replicated", True)]
+    for table in retired:
+        log.info(f"{table}: not in replication.toml, marked as no longer replicated")
+        entries[table]["replicated"] = False
+    if retired:
+        write_manifest(dest, manifest, now)
+    due = [t for t in selected if force or is_due(config[t], entries.get(t), now)]
     log.info(f"{len(due)} of {len(selected)} tables due")
     failures = {}
     for table in due:
+        # merge, so an unchanged check keeps the mirror file's fields and the time
+        # of the last change
+        entry = {**entries.get(table, {}), "replicated": True}
         try:
-            entry = _replicate_with_retry(dest, table, config[table], now, download, table_metadata)
+            entry.update(
+                _replicate_with_retry(dest, table, config[table], now, download, table_metadata)
+            )
+            entry.pop("last_failure", None)
         except Exception as e:
             # one failing table must not stop the others
             log.exception(f"{table}: failed")
             failures[table] = f"{type(e).__name__}: {e}"
-            continue
-        # save after every table, so progress survives a failed or cancelled run.
-        # Merge, so an unchanged check keeps the time of the last change
-        state[table] = {**state.get(table, {}), **entry}
-        dest.write_json(state, "state.json")
+            entry["last_failure"] = {
+                "time": now.isoformat(timespec="seconds"),
+                "error": failures[table].splitlines()[0],
+            }
+        # save after every table, so progress survives a failed or cancelled run
+        entries[table] = entry
+        write_manifest(dest, manifest, now)
     return failures
 
 

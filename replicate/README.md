@@ -57,7 +57,7 @@ opening an issue if either finds problems.
 
 ## Behaviour
 
-Each run reads `state.json` from the destination and checks the tables that are due: those
+Each run reads `manifest.json` from the destination and checks the tables that are due: those
 never checked, or last checked at least one schedule interval ago (less 12 hours, so a
 table checked partway through one daily run is due at the start of the run one interval
 later). For each due table:
@@ -71,7 +71,8 @@ later). For each due table:
 3. Compare the download's footer metadata with the mirror file's (reading only the
    mirror file's footer):
    - **unchanged**: same `content_hash` and the same catalogue metadata (`description`,
-     `comments`, `columns`, `catalogue`). Only `state.json` is updated.
+     `comments`, `columns`, `catalogue`). Only the table's `checked` time and `status` in
+     `manifest.json` are updated (the mirror file isn't replaced).
    - **initial**: no mirror file yet. A change log row is added and the file uploaded.
    - **metadata**: same `content_hash`, but the catalogue metadata changed. A change log
      row is added and the file uploaded (no diff: the records are the same).
@@ -83,11 +84,16 @@ later). For each due table:
    set for it.
 5. Uploads are ordered so that every uploaded mirror file has a change log row: change
    records file, then `changes.parquet`, `changes.json`, and the mirror file last.
-6. `state.json` is written after each table, so progress survives a failed or cancelled
-   run.
+6. `manifest.json` is written after each table, so progress survives a failed or
+   cancelled run.
 
 A table that fails (download error, duplicate key, unaccepted key change, ...) is logged
-and skipped; the other tables are still checked, and the script exits `1`.
+and skipped; the other tables are still checked, and the script exits `1`. The failure is
+recorded in the table's `last_failure` in `manifest.json` (cleared by its next successful
+check), and the table is still due on the next run.
+
+Tables removed from `replication.toml` stay in `manifest.json`, marked
+`"replicated": false`: their files are still in the mirror, but no longer updated.
 
 If the BC Data Catalogue lookup fails, `bcdata.to_parquet` still writes the file, without
 catalogue metadata. When the mirror file has catalogue metadata and the download doesn't,
@@ -119,9 +125,9 @@ the other's change log row. The workflow uses a concurrency group for this.
 
 ## Destination layout
 
-A folder per table, plus one state file:
+A folder per table, plus a manifest:
 
-    <dest>/state.json                               last check of each table
+    <dest>/manifest.json                            index of the tables, and their last check
     <dest>/<table>/<table>.parquet                  latest copy of the table
     <dest>/<table>/changes.parquet                  change log, one row per change
     <dest>/<table>/changes.json                     the change log without the key lists
@@ -153,31 +159,70 @@ The file footer has a `bcdata` metadata key (JSON; read it with
 
 See `src/bcdata/parquet.py` for the full list and how the hashes are computed.
 
-### `state.json`
+### `manifest.json`
 
-An object keyed by table name:
+The index of the mirror, also the script's state (it schedules checks from `checked`). One
+entry per table, sorted by name:
 
 ```json
 {
-  "whse_fish.pscis_assessment_svw": {
-    "checked": "2026-11-30T09:17:00+00:00",
-    "changed": "2026-11-23T09:17:00+00:00",
-    "status": "unchanged",
-    "content_hash": "…",
-    "feature_count": 21154
+  "manifest_version": 1,
+  "updated": "2026-11-30T09:17:00+00:00",
+  "tables": {
+    "whse_fish.pscis_assessment_svw": {
+      "title": "PSCIS Assessments",
+      "catalogue_url": "https://catalogue.data.gov.bc.ca/dataset/…",
+      "license": {"title": "…", "url": "…"},
+      "publisher": "…",
+      "path": "whse_fish.pscis_assessment_svw/whse_fish.pscis_assessment_svw.parquet",
+      "size": 4812345,
+      "etag": "\"…\"",
+      "changes": "whse_fish.pscis_assessment_svw/changes.json",
+      "feature_count": 21154,
+      "geometry_types": ["Point"],
+      "bbox": [ … ],
+      "primary_key": "stream_crossing_id",
+      "schema_hash": "…",
+      "content_hash": "…",
+      "downloaded": "2026-11-23T09:20:41+00:00",
+      "replicated": true,
+      "status": "unchanged",
+      "checked": "2026-11-30T09:17:00+00:00",
+      "changed": "2026-11-23T09:17:00+00:00"
+    }
   }
 }
 ```
 
 | Field | |
 |---|---|
-| `checked` | time of the last successful check (used for scheduling) |
-| `changed` | time of the last change log row (kept through unchanged checks) |
-| `status` | result of the last check: `unchanged`, `initial`, `metadata` or `changed` |
-| `content_hash`, `feature_count` | of the last download |
+| `manifest_version` | format version of this file (currently 1). The script refuses to update a manifest of another version |
+| `updated` | when the manifest was last written |
 
-A failed check leaves the table's entry as it was, so the table is still due on the next
-run.
+Each table's entry:
+
+| Field | |
+|---|---|
+| `title`, `catalogue_url`, `license`, `publisher` | from the BC Data Catalogue record (`catalogue` in the mirror file's footer); null if the file has none |
+| `path` | the mirror file, relative to the manifest |
+| `size` | the mirror file's size in bytes |
+| `etag` | the mirror file's ETag as the store returned it on upload, quoted as in an HTTP `ETag` header. Compare it with a HEAD request's to tell whether a copy is current without downloading the file. It is not necessarily an MD5 of the file: S3-compatible stores give multipart uploads (files over 5 MB) a different form of ETag |
+| `changes` | the readable change log (`changes.json`), relative to the manifest |
+| `feature_count`, `primary_key`, `schema_hash`, `content_hash`, `downloaded` | from the mirror file's `bcdata` footer metadata |
+| `geometry_types`, `bbox` | from the mirror file's GeoParquet `geo` metadata (`bbox` is absent when the table has no geometries) |
+| `replicated` | false if the table has been removed from `replication.toml` (its files are kept, but no longer updated) |
+| `status` | result of the last successful check: `unchanged`, `initial`, `metadata` or `changed` |
+| `checked` | time of the last successful check |
+| `changed` | time of the last change (the last change log row) |
+| `last_failure` | `{"time": …, "error": …}` if the last check failed; absent otherwise |
+
+The fields from `title` to `downloaded` describe the mirror file, and change only when it is
+replaced. A table that has failed every check so far has only `replicated` and
+`last_failure`.
+
+The manifest is written after each table's files are uploaded, so for a moment after a
+table changes the manifest still describes the previous file. To be sure which version you
+have, compare the `content_hash` in the parquet file's own footer.
 
 ### `changes.parquet`
 

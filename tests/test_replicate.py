@@ -52,6 +52,8 @@ class FakeDownload:
         self.data = {}
         # catalogue metadata written to each table's footer, {table: {field: value}}
         self.metadata = {}
+        # download time written to the footer
+        self.downloaded = NOW.isoformat()
 
     def __call__(self, table, out_path):
         df = self.data[table]
@@ -63,7 +65,7 @@ class FakeDownload:
             "content_hash": content_hash,
             "schema_hash": "sha256:schema",
             "feature_count": len(df),
-            "downloaded": NOW.isoformat(),
+            "downloaded": self.downloaded,
             "bcdata_version": "test",
             "description": "a test table",
             "comments": None,
@@ -108,6 +110,10 @@ def listed(dest, *parts):
     """Paths of the files under a folder of the destination"""
     prefix = dest.key(*parts)
     return [o["path"] for o in obstore.list(dest.store, prefix=prefix).collect()]
+
+
+def manifest_tables(dest):
+    return dest.read_json("manifest.json")["tables"]
 
 
 def changes(dest, table):
@@ -180,19 +186,19 @@ def test_initial_unchanged_changed(dest, download):
     }
     assert run(dest, download) == {}
     assert dest.exists(TABLE, f"{TABLE}.parquet")
-    state = dest.read_json("state.json")
+    state = manifest_tables(dest)
     assert state[TABLE]["status"] == "initial"
     assert changes(dest, TABLE)[0]["kind"] == "initial"
 
     # not due again within the week
     later = NOW + timedelta(days=1)
     assert run(dest, download, now=later) == {}
-    assert dest.read_json("state.json")[TABLE]["checked"] == state[TABLE]["checked"]
+    assert manifest_tables(dest)[TABLE]["checked"] == state[TABLE]["checked"]
 
     # due, same data: no new change record
     later = NOW + timedelta(days=7)
     assert run(dest, download, now=later) == {}
-    assert dest.read_json("state.json")[TABLE]["status"] == "unchanged"
+    assert manifest_tables(dest)[TABLE]["status"] == "unchanged"
     assert len(changes(dest, TABLE)) == 1
 
     # changed: 2 modified, 3 deleted, 4 added
@@ -331,9 +337,20 @@ def test_failure_does_not_stop_other_tables(dest, download):
     download.data = {HASHED: gdf([1], ["a"])}  # no data for TABLE: its download fails
     failures = run(dest, download)
     assert list(failures) == [TABLE]
-    state = dest.read_json("state.json")
-    assert HASHED in state
-    assert TABLE not in state
+    state = manifest_tables(dest)
+    assert state[HASHED]["status"] == "initial"
+    # a failed table is listed with its error, but not checked (still due)
+    assert state[TABLE]["last_failure"] == {
+        "time": NOW.isoformat(),
+        "error": failures[TABLE].splitlines()[0],
+    }
+    assert "checked" not in state[TABLE]
+    assert "path" not in state[TABLE]
+
+    # fixed: the failure is cleared
+    download.data[TABLE] = gdf([1], ["a"])
+    assert run(dest, download, now=NOW + timedelta(hours=1)) == {}
+    assert "last_failure" not in manifest_tables(dest)[TABLE]
 
 
 def test_failed_tables_file(tmp_path):
@@ -481,7 +498,7 @@ def test_metadata_changed(dest, download):
         "columns": {"id": "the id", "name": "the name"},
     }
     assert run(dest, download, now=later, tables=[TABLE]) == {}
-    state = dest.read_json("state.json")[TABLE]
+    state = manifest_tables(dest)[TABLE]
     assert state["status"] == "metadata"
     assert state["changed"] == later.isoformat()
     record = changes(dest, TABLE)[-1]
@@ -502,7 +519,7 @@ def test_metadata_changed(dest, download):
 
     # checked again, nothing new
     run(dest, download, now=later + timedelta(days=7), tables=[TABLE])
-    assert dest.read_json("state.json")[TABLE]["status"] == "unchanged"
+    assert manifest_tables(dest)[TABLE]["status"] == "unchanged"
     assert len(changes(dest, TABLE)) == 2
 
     # data and metadata changed together: one changed row naming both
@@ -523,7 +540,7 @@ def test_catalogue_unavailable(dest, download):
     download.metadata[TABLE] = {"description": None, "columns": {}, "catalogue": None}
     later = NOW + timedelta(days=7)
     assert run(dest, download, now=later, tables=[TABLE]) == {}
-    assert dest.read_json("state.json")[TABLE]["status"] == "unchanged"
+    assert manifest_tables(dest)[TABLE]["status"] == "unchanged"
     assert len(changes(dest, TABLE)) == 1
 
     # the records changed too: fail rather than replace the mirror's metadata
@@ -651,3 +668,75 @@ def test_write_problems_report(tmp_path):
     text = path.read_text()
     assert "1 problem(s)" in text
     assert f"| `{TABLE}` | table not available via WFS |" in text
+
+
+# ---- manifest ----
+
+
+def test_manifest(dest, download):
+    download.data = {TABLE: gdf([1, 2, 3], ["a", "b", "c"]), HASHED: gdf([1], ["a"])}
+    run(dest, download)
+    manifest = dest.read_json("manifest.json")
+    assert manifest["manifest_version"] == replicate.MANIFEST_VERSION
+    assert manifest["updated"] == NOW.isoformat()
+    assert list(manifest["tables"]) == sorted([TABLE, HASHED])
+    entry = manifest["tables"][TABLE]
+    # paths are relative to the manifest
+    assert entry["path"] == f"{TABLE}/{TABLE}.parquet"
+    assert entry["changes"] == f"{TABLE}/changes.json"
+    assert dest.exists(*entry["path"].split("/"))
+    head = obstore.head(dest.store, entry["path"])
+    assert entry["size"] == head["size"]
+    assert entry["etag"] == head["e_tag"]
+    assert dest.exists(*entry["changes"].split("/"))
+    footer = dest.read_bcdata_metadata(TABLE, f"{TABLE}.parquet")
+    assert entry["content_hash"] == footer["content_hash"]
+    assert entry["downloaded"] == footer["downloaded"]
+    assert entry["feature_count"] == 3
+    assert entry["title"] == "Test table"
+    assert entry["license"] == {"title": "OGL-BC"}
+    assert entry["geometry_types"] == ["Point"]
+    assert entry["bbox"] == [1000001.0, 1000000.0, 1000003.0, 1000000.0]
+    assert entry["replicated"] is True
+    assert entry["status"] == "initial"
+    assert entry["checked"] == entry["changed"] == NOW.isoformat()
+
+
+def test_manifest_unchanged_keeps_file_fields(dest, download):
+    download.data = {TABLE: gdf([1, 2], ["a", "b"])}
+    run(dest, download, tables=[TABLE])
+    first = manifest_tables(dest)[TABLE]
+    # same records, downloaded later: the mirror file isn't replaced, so its fields
+    # (eg downloaded) stay those of the file in the mirror
+    download.downloaded = (NOW + timedelta(days=7)).isoformat()
+    later = NOW + timedelta(days=7)
+    run(dest, download, now=later, tables=[TABLE])
+    entry = manifest_tables(dest)[TABLE]
+    assert entry["status"] == "unchanged"
+    assert entry["checked"] == later.isoformat()
+    assert entry["changed"] == first["changed"]
+    assert entry["downloaded"] == first["downloaded"]
+    assert entry["etag"] == first["etag"]
+
+
+def test_manifest_retired_table(dest, download):
+    download.data = {TABLE: gdf([1], ["a"]), HASHED: gdf([1], ["a"])}
+    run(dest, download)
+    # HASHED is removed from replication.toml: still listed, marked not replicated
+    config = {TABLE: CONFIG[TABLE]}
+    replicate.run(
+        dest, config, download=download, table_metadata=TABLE_METADATA, now=NOW + timedelta(days=1)
+    )
+    tables = manifest_tables(dest)
+    assert tables[HASHED]["replicated"] is False
+    assert tables[HASHED]["path"] == f"{HASHED}/{HASHED}.parquet"
+    assert tables[TABLE]["replicated"] is True
+    # added back
+    run(dest, download, now=NOW + timedelta(days=7))
+    assert manifest_tables(dest)[HASHED]["replicated"] is True
+
+
+def test_manifest_version_mismatch(dest):
+    dest.write_json({"manifest_version": 99, "tables": {}}, "manifest.json")
+    with pytest.raises(ValueError, match="manifest_version 99"):
+        replicate.run(dest, CONFIG, table_metadata=TABLE_METADATA, now=NOW)
