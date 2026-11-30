@@ -10,8 +10,8 @@ on:
       - 'pyproject.toml'
       - 'src/bcdata/**'
       - 'tests/**'
-      - 'scripts/replicate.py'
-      - 'data/replication.toml'
+      - 'replicate/replicate.py'
+      - 'replicate/replication.toml'
   pull_request:
     branches: [ main ]
     paths:
@@ -20,8 +20,8 @@ on:
       - 'pyproject.toml'
       - 'src/bcdata/**'
       - 'tests/**'
-      - 'scripts/replicate.py'
-      - 'data/replication.toml'
+      - 'replicate/replicate.py'
+      - 'replicate/replication.toml'
 
 permissions:
   contents: read

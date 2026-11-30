@@ -1,4 +1,5 @@
-# Tables replicated to the GeoParquet mirror by scripts/replicate.py.
+# Tables replicated to the GeoParquet mirror by replicate/replicate.py.
+# See README.md in this folder for what the script does and the files it writes.
 #
 # Each entry is a table name in quotes and brackets. The whole table is replicated
 # (no attribute or bbox filters) to <destination>/<table>/<table>.parquet.
@@ -40,7 +41,7 @@
 #
 # Every table needs either a primary_key in table_metadata.toml or hash_columns here.
 # All names must be lowercase.
-# After editing, validate against the live services:  python scripts/validate_tables.py
+# After editing, validate against the live services:  python replicate/replicate.py --validate
 
 # ---- weekly ----
 

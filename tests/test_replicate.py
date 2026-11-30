@@ -1,4 +1,4 @@
-"""Tests for scripts/replicate.py, against a local destination folder and an
+"""Tests for replicate/replicate.py, against a local destination folder and an
 in-memory object store (obstore MemoryStore, which like S3 or Azure has no folders).
 
 Downloads are faked: each test provides the GeoDataFrame a download returns, written
@@ -21,7 +21,7 @@ from shapely.geometry import Point
 pytest.importorskip("fit_changedetector")
 
 _spec = importlib.util.spec_from_file_location(
-    "replicate", Path(__file__).resolve().parent.parent / "scripts" / "replicate.py"
+    "replicate", Path(__file__).resolve().parent.parent / "replicate" / "replicate.py"
 )
 replicate = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(replicate)
@@ -586,3 +586,68 @@ def test_destination_footer_only(dest):
         obstore.put(dest.store, "not.parquet", data)
         with pytest.raises(ValueError, match="not a parquet file"):
             dest.read_bcdata_metadata("not.parquet")
+
+
+# ---- validation ----
+
+
+class FakeWFS:
+    """list_tables and _get_schemas of bcdata.wfs.BCWFS (uppercase names)"""
+
+    def __init__(self, schemas):
+        self.schemas = schemas
+
+    def list_tables(self):
+        return list(self.schemas)
+
+    def _get_schemas(self, tables):
+        return {t: self.schemas[t] for t in tables}
+
+
+VALIDATE_WFS = FakeWFS(
+    {
+        TABLE.upper(): {"properties": {"ID": {}, "NAME": {}}},
+        HASHED.upper(): {"properties": {"ID": {}, "NAME": {}}},
+    }
+)
+
+
+def test_find_config_problems_valid():
+    toml = (
+        f'["{TABLE}"]\nschedule = "weekly"\n'
+        f'["{HASHED}"]\nschedule = "weekly"\nhash_columns = ["name", "geometry"]\n'
+        'ignore_columns = ["id"]'
+    )
+    problems = replicate.find_config_problems(toml, TABLE_METADATA, VALIDATE_WFS)
+    assert problems == []
+
+
+def test_find_config_problems():
+    toml = (
+        f'["{HASHED}"]\nschedule = "weekly"\nhash_columns = ["name", "missing"]\n'
+        'ignore_columns = ["gone"]\n'
+        '["whse_test.removed"]\nschedule = "weekly"'
+    )
+    metadata = {**TABLE_METADATA, "whse_test.removed": {"primary_key": "id"}}
+    problems = replicate.find_config_problems(toml, metadata, VALIDATE_WFS)
+    assert problems == [
+        (HASHED, "hash_columns `missing` not found in table"),
+        (HASHED, "ignore_columns `gone` not found in table"),
+        ("whse_test.removed", "table not available via WFS"),
+    ]
+
+
+def test_find_config_problems_invalid_config():
+    toml = f'["{TABLE}"]\nschedule = "hourly"'
+    problems = replicate.find_config_problems(toml, TABLE_METADATA, VALIDATE_WFS)
+    assert len(problems) == 1
+    assert problems[0][0] == "replicate/replication.toml"
+    assert "schedule must be one of" in problems[0][1]
+
+
+def test_write_problems_report(tmp_path):
+    path = tmp_path / "report.md"
+    replicate.write_problems_report([(TABLE, "table not available via WFS")], path)
+    text = path.read_text()
+    assert "1 problem(s)" in text
+    assert f"| `{TABLE}` | table not available via WFS |" in text

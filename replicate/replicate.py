@@ -1,4 +1,4 @@
-"""Replicate the tables listed in data/replication.toml to a GeoParquet mirror.
+"""Replicate the tables listed in replicate/replication.toml to a GeoParquet mirror.
 
 For each table that is due (per its schedule and the last check recorded in the
 destination's state.json):
@@ -14,7 +14,7 @@ destination's state.json):
    fit_changedetector, add a row to the table's change log, upload the new file,
    then record the check in state.json
 
-    python scripts/replicate.py --dest s3://bucket/prefix [--tables a,b] [--force]
+    python replicate/replicate.py --dest s3://bucket/prefix [--tables a,b] [--force]
 
 The destination is --dest, or the BCDATA_REPLICATION_DEST environment variable: an
 object store URL (s3://bucket/prefix, az://container/prefix, gs://bucket/prefix) or
@@ -24,35 +24,22 @@ AWS_SECRET_ACCESS_KEY and AWS_ENDPOINT_URL for S3 (plus AWS_ALLOW_HTTP=true for 
 plain http endpoint), or AZURE_STORAGE_ACCOUNT_NAME and AZURE_STORAGE_ACCOUNT_KEY
 for Azure.
 
-Destination layout, a folder per table:
-
-    <dest>/<table>/<table>.parquet            latest copy of the table
-    <dest>/<table>/changes.parquet            change log: one row per change, with
-                                              counts, file summaries, schema changes
-                                              and the keys of the changed records
-                                              (list columns, so reading only the
-                                              summary columns doesn't read them)
-    <dest>/<table>/changes.json               the change log without the keys, as
-                                              readable JSON (rebuilt from
-                                              changes.parquet on each change)
-    <dest>/<table>/changes/<timestamp>.parquet  with keep_change_records: the changed
-                                              records as full rows, plus
-                                              _change_type and _commit_timestamp (as
-                                              in a Delta Lake change data feed)
-    <dest>/state.json                         last check of each table
-
-The change log is rewritten (downloaded, appended to and uploaded) on each change:
-S3 has no append. Runs must not overlap (eg run from one GitHub Actions workflow
-with a concurrency group): two runs changing the same table would each drop the
-other's change log row.
-
-Mirror files are written by bcdata.to_parquet unchanged. Keys generated for tables
-without a primary key (hash_columns) exist only in the diff and the change records.
+See README.md (in this folder) for the destination layout and the schema of the
+files written.
 
 Exit codes:
     0  every due table was checked
     1  one or more tables failed (listed in the log, and in --report and
        --failed-tables if given)
+
+With --validate, the script checks replication.toml against the live WFS instead
+(every table is available, every hash_columns / ignore_columns column exists):
+
+    python replicate/replicate.py --validate [--report report.md]
+
+    0  the config is valid
+    3  problems found (listed in the log, and in --report if given)
+    other  the check itself failed (eg the services could not be reached)
 """
 
 import argparse
@@ -79,14 +66,18 @@ from bcdata.parquet import DownloadCheckError
 try:
     import obstore
     from obstore.store import LocalStore, from_url
-except ImportError:  # validate_tables.py reads the config without the replicate group
+except ImportError:  # --validate runs without the replicate group
     obstore = None
 
 LOG_FORMAT = "%(asctime)s:%(levelname)s:%(name)s: %(message)s"
 log = logging.getLogger("replicate")
 
-CONFIG_PATH = Path(__file__).resolve().parent.parent / "data" / "replication.toml"
+CONFIG_PATH = Path(__file__).resolve().parent / "replication.toml"
 DEST_ENV = "BCDATA_REPLICATION_DEST"
+
+# --validate: distinct from the exit code of an unhandled exception (1), so CI can
+# tell "config needs fixing" apart from "the check could not run"
+EXIT_PROBLEMS_FOUND = 3
 
 SCHEDULES = {
     "daily": timedelta(days=1),
@@ -158,7 +149,7 @@ def _check_columns(table, name, columns):
 def load_config(text=None, table_metadata=None):
     """Parse and validate replication config, returning {table: {field: value}}.
 
-    Reads data/replication.toml unless toml text is provided. Keys come from
+    Reads replicate/replication.toml unless toml text is provided. Keys come from
     table_metadata (default: bcdata.table_metadata): each table needs either a
     primary_key there or hash_columns here, not both.
     """
@@ -231,6 +222,37 @@ def key_config(table, fields, table_metadata=None):
             fields.get("allow_duplicates", False),
         )
     return KeyConfig(table_metadata[table]["primary_key"], None, ignore_columns)
+
+
+def find_config_problems(text=None, table_metadata=None, wfs=None):
+    """Check the replication config against the live WFS.
+
+    Returns a list of (table, problem description): the config is invalid (see
+    load_config), a table is not available via WFS, or a hash_columns /
+    ignore_columns column is not in the table. wfs: a bcdata.wfs.BCWFS (default: a
+    new one).
+    """
+    try:
+        config = load_config(text, table_metadata)
+    except ConfigError as e:
+        return [("replicate/replication.toml", str(e))]
+    wfs = wfs or bcdata.wfs.BCWFS()
+    available = {t.lower() for t in wfs.list_tables()}
+    # _get_schemas describes many tables per request, rather than one request per table
+    schemas = wfs._get_schemas(sorted(t.upper() for t in config if t in available))
+    problems = []
+    for table, fields in sorted(config.items()):
+        if table not in available:
+            problems.append((table, "table not available via WFS"))
+            continue
+        # mirror files have lowercase column names, and a "geometry" column
+        columns = {c.lower() for c in schemas[table.upper()]["properties"]}
+        columns.add(GEOMETRY_COLUMN)
+        for name in ("hash_columns", "ignore_columns"):
+            for column in fields.get(name, []):
+                if column not in columns:
+                    problems.append((table, f"{name} `{column}` not found in table"))
+    return problems
 
 
 def is_due(fields, state_entry, now):
@@ -942,10 +964,45 @@ def _replicate_with_retry(dest, table, fields, now, download, table_metadata):
 
 
 def write_report(failures, path):
-    lines = [f"`scripts/replicate.py`: {len(failures)} table(s) failed", ""]
+    lines = [f"`replicate/replicate.py`: {len(failures)} table(s) failed", ""]
     lines += ["| Table | Error |", "|---|---|"]
     lines += [f"| `{t}` | {e.splitlines()[0] if e else ''} |" for t, e in sorted(failures.items())]
     Path(path).write_text("\n".join(lines) + "\n")
+
+
+def write_problems_report(problems, path):
+    """Write config problems as a markdown report (used as the body of the CI issue)"""
+    lines = [
+        (
+            f"`replicate/replicate.py --validate` found {len(problems)} problem(s) in "
+            "`replicate/replication.toml`:"
+        ),
+        "",
+        "| Table | Problem |",
+        "|---|---|",
+    ]
+    lines += [f"| `{table}` | {problem} |" for table, problem in problems]
+    lines += [
+        "",
+        (
+            "Update or remove the affected entries in `replicate/replication.toml`, then "
+            "confirm with `python replicate/replicate.py --validate`."
+        ),
+    ]
+    Path(path).write_text("\n".join(lines) + "\n")
+
+
+def validate(report=None):
+    """Check the config against the live WFS, exiting EXIT_PROBLEMS_FOUND if invalid"""
+    problems = find_config_problems()
+    for table, problem in problems:
+        log.error(f"{table}: {problem}")
+    if problems:
+        if report:
+            write_problems_report(problems, report)
+        log.error(f"{len(problems)} problem(s) found in replication.toml")
+        sys.exit(EXIT_PROBLEMS_FOUND)
+    log.info(f"Validated replication config for {len(load_config())} tables")
 
 
 def write_failed_tables(failures, path):
@@ -962,16 +1019,27 @@ def main():
     )
     parser.add_argument("--tables", help="comma separated tables to check (default: all)")
     parser.add_argument("--force", action="store_true", help="check tables even if not due")
-    parser.add_argument("--report", help="write failures to this markdown file")
+    parser.add_argument(
+        "--report",
+        help="write failures (with --validate: problems found) to this markdown file",
+    )
     parser.add_argument(
         "--failed-tables",
         help="write the failed tables to this file, comma separated (for --tables)",
+    )
+    parser.add_argument(
+        "--validate",
+        action="store_true",
+        help="check replication.toml against the live WFS, instead of replicating",
     )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
     logging.basicConfig(
         stream=sys.stderr, level=logging.DEBUG if args.verbose else logging.INFO, format=LOG_FORMAT
     )
+    if args.validate:
+        validate(args.report)
+        return
     if not args.dest:
         parser.error(f"no destination: use --dest or set ${DEST_ENV}")
     config = load_config()
