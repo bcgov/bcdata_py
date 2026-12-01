@@ -259,18 +259,37 @@ def _write_geodataframe(gdf, path, compression="zstd", compression_level=None):
     )
 
 
-def _gdal_schema_metadata(fields, primary_key):
-    """{"gdal:schema": ...} naming the primary key as the feature id (FID) column, or {}
+def _gdal_metadata(fields, primary_key, column_comments=None, table_comment=None):
+    """GDAL's key/value metadata for the parts of the bcdata metadata that GDAL uses,
+    so that eg ogr2ogr to PostgreSQL sets the primary key and comments (as bc2pg did).
+    The bcdata metadata stays the full record; only these items are repeated.
 
-    GeoParquet recommends recording the feature identifier column in key/value
-    metadata, and gives GDAL's gdal:schema key as the example. GDAL then reads the
-    column as each feature's FID. GDAL FIDs are integers, and GDAL ignores a fid
-    naming any other type of column, so it is written for integer keys only
-    (the bcdata metadata records the primary key whatever its type)."""
+    - gdal:schema "fid": the primary key, as each feature's feature id (FID).
+      GeoParquet recommends recording the feature identifier column in key/value
+      metadata, and gives this key as the example. GDAL FIDs are integers, and GDAL
+      ignores a fid naming any other type of column, so it is written for integer
+      keys only (the bcdata metadata records the primary key whatever its type)
+    - gdal:schema "columns": each column's comment
+    - gdal:metadata DESCRIPTION: the table's comment (layer description)
+
+    Returns {} if there is nothing to record."""
+    metadata = {}
+    schema = {}
     types = {f.name: f.type for f in fields}
     if primary_key and pa.types.is_integer(types.get(primary_key, pa.null())):
-        return {"gdal:schema": json.dumps({"fid": primary_key})}
-    return {}
+        schema["fid"] = primary_key
+    comments = {
+        name: {"comment": comment}
+        for name, comment in (column_comments or {}).items()
+        if comment and name in types
+    }
+    if comments:
+        schema["columns"] = comments
+    if schema:
+        metadata["gdal:schema"] = json.dumps(schema)
+    if table_comment:
+        metadata["gdal:metadata"] = json.dumps({"": {"DESCRIPTION": table_comment}})
+    return metadata
 
 
 def _check_download(con, staging_path, table, n_features, n_expected, primary_key):
@@ -506,7 +525,15 @@ def to_parquet(
                     _geo_metadata(crs_json, geometry_types, None if bbox is None else bbox.tolist())
                 )
             }
-            schema_metadata.update(_gdal_schema_metadata(final_fields, primary_key))
+            schema_metadata.update(
+                _gdal_metadata(
+                    final_fields,
+                    primary_key,
+                    column_comments,
+                    # the table comment, as bc2pg used, or the catalogue description
+                    table_definition.get("comments") or table_definition.get("description"),
+                )
+            )
             final_schema = pa.schema(final_fields).with_metadata(schema_metadata)
             provenance["schema_hash"] = _schema_hash(final_fields)
             hasher = _ContentHasher(provenance["schema_hash"], final_fields)
