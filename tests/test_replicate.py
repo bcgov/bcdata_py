@@ -767,3 +767,28 @@ def test_change_files_compression(dest, download):
     for parts in [(TABLE, "changes.parquet"), (TABLE, *record["records_file"].split("/"))]:
         meta = pq.read_metadata(io.BytesIO(dest.read_bytes(*parts)))
         assert meta.row_group(0).column(0).compression == "ZSTD", parts
+
+
+def test_change_records_geoparquet(dest, download):
+    # change records files are GeoParquet 2.0 with the native geometry type, like
+    # the mirror files (geopandas' to_parquet would write GeoParquet 1.1)
+    download.data = {TABLE: gdf([1, 2, 3], ["a", "b", "c"])}
+    run(dest, download)
+    download.data[TABLE] = gdf([1, 2, 4], ["a", "B", "d"])
+    run(dest, download, now=NOW + timedelta(days=14))
+    record = changes(dest, TABLE)[-1]
+    f = pq.ParquetFile(io.BytesIO(dest.read_bytes(TABLE, *record["records_file"].split("/"))))
+    geo = json.loads(f.metadata.metadata[b"geo"])
+    assert geo["version"] == "2.0.0"
+    assert geo["primary_column"] == "geometry"
+    column = geo["columns"]["geometry"]
+    assert column["geometry_types"] == ["Point"]
+    assert column["crs"]["id"] == {"authority": "EPSG", "code": 3005}
+    assert len(column["bbox"]) == 4
+    geometry = f.schema.column(f.schema.names.index("geometry"))
+    assert str(geometry.logical_type).startswith("Geometry(")
+    # column order is kept, and the file reads back with geopandas
+    assert f.schema.names == ["id", "name", "geometry", "_change_type", "_commit_timestamp"]
+    rows = records(dest, record)
+    assert rows.crs.to_epsg() == 3005
+    assert len(rows) == 4

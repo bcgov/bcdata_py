@@ -471,3 +471,5 @@ Rows are ordered by change type, then key, with each update's preimage before it
 postimage. Columns are the current file's, then any found only in the previous file.
 Columns whose type changed in a way that can't be compared are written as strings, so
 both files' rows fit one schema. Generated keys are included as `_bcdata_hash_key`.
+The file is GeoParquet 2.0 with the native geometry type, like the mirror files, but is not
+spatially sorted and is written as a single row group.
