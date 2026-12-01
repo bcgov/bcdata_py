@@ -755,3 +755,15 @@ def test_manifest_version_mismatch(dest):
     dest.write_json({"manifest_version": 99, "tables": {}}, "manifest.json")
     with pytest.raises(ValueError, match="manifest_version 99"):
         replicate.run(dest, CONFIG, table_metadata=TABLE_METADATA, now=NOW)
+
+
+def test_change_files_compression(dest, download):
+    # the change log and change records files are zstd, like the mirror files
+    download.data = {TABLE: gdf([1, 2, 3], ["a", "b", "c"])}
+    run(dest, download)
+    download.data[TABLE] = gdf([1, 2, 4], ["a", "B", "d"])
+    run(dest, download, now=NOW + timedelta(days=14))
+    record = changes(dest, TABLE)[-1]
+    for parts in [(TABLE, "changes.parquet"), (TABLE, *record["records_file"].split("/"))]:
+        meta = pq.read_metadata(io.BytesIO(dest.read_bytes(*parts)))
+        assert meta.row_group(0).column(0).compression == "ZSTD", parts

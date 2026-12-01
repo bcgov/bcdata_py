@@ -201,7 +201,8 @@ A folder per table, plus a manifest:
     <dest>/<table>/changes/<timestamp>.parquet      optional: changed records (keep_change_records only)
 
 `<table>` is the lowercase table name, eg `whse_fish.pscis_assessment_svw`. `<timestamp>`
-is the run's start time, `YYYYMMDDTHHMMSSZ` (UTC).
+is the run's start time, `YYYYMMDDTHHMMSSZ` (UTC). Every parquet file is zstd compressed
+(level 15).
 
 Every table has the first three files. The `changes/` folder is optional: it exists only for
 tables with `keep_change_records = true` in `replication.toml` (default false), and only
