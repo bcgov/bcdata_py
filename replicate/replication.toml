@@ -116,6 +116,18 @@ schedule = "monthly"
 
 ["whse_forest_tenure.ften_managed_licence_poly_svw"]
 schedule = "monthly"
+# objectid may not be stable, so a natural composite key is hashed (without the
+# geometry, so geometry edits are reported as modifications). Unique across all 3,656
+# records on 2026-12-01; a map block's schedule A and B polygons share an amendment, and
+# an amendment can be ACTIVE and RETIRED. A change of amendment or status is reported
+# as deleted + new
+hash_columns = [
+    "forest_file_id",
+    "map_block_id",
+    "amendment_id",
+    "ml_type_code",
+    "life_cycle_status_code",
+]
 
 ["whse_forest_tenure.ften_range_poly_svw"]
 schedule = "monthly"

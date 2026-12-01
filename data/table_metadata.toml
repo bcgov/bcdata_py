@@ -108,9 +108,6 @@ primary_key = "stream_crossing_id"
 ["whse_fish.pscis_remediation_svw"]
 primary_key = "stream_crossing_id"
 
-["whse_forest_tenure.ften_managed_licence_poly_svw"]
-primary_key = "objectid"
-
 ["whse_forest_tenure.ften_range_poly_svw"]
 primary_key = "objectid"
 
