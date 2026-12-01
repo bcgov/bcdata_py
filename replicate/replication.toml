@@ -87,6 +87,12 @@ schedule = "monthly"
 ["whse_admin_boundaries.clab_national_parks"]
 schedule = "monthly"
 
+["whse_admin_boundaries.fadm_designated_areas"]
+schedule = "monthly"
+
+["whse_admin_boundaries.fadm_tfl_all_sp"]
+schedule = "monthly"
+
 ["whse_basemapping.gba_local_reg_greenspaces_sp"]
 schedule = "monthly"
 
@@ -102,8 +108,26 @@ schedule = "monthly"
 ["whse_basemapping.gns_geographical_names_sp"]
 schedule = "monthly"
 
+["whse_environmental_monitoring.envcan_hydrometric_stn_sp"]
+schedule = "monthly"
+
 ["whse_fish.fiss_stream_sample_sites_sp"]
 schedule = "monthly"
+
+["whse_forest_tenure.ften_managed_licence_poly_svw"]
+schedule = "monthly"
+# objectid may not be stable, so a natural composite key is hashed (without the
+# geometry, so geometry edits are reported as modifications). Unique across all 3,656
+# records on 2026-12-01; a map block's schedule A and B polygons share an amendment, and
+# an amendment can be ACTIVE and RETIRED. A change of amendment or status is reported
+# as deleted + new
+hash_columns = [
+    "forest_file_id",
+    "map_block_id",
+    "amendment_id",
+    "ml_type_code",
+    "life_cycle_status_code",
+]
 
 ["whse_forest_tenure.ften_range_poly_svw"]
 schedule = "monthly"
@@ -118,8 +142,36 @@ schedule = "monthly"
 # then reported as deleted + new. Stability is unchecked
 hash_columns = ["forest_file_id", "road_section_id", "life_cycle_status_code"]
 
+["whse_forest_vegetation.ogsr_priority_def_area_cur_sp"]
+schedule = "monthly"
+
+["whse_forest_vegetation.veg_burn_severity_same_yr_sp"]
+schedule = "monthly"
+# the current year's burn severity mapping. brn_svy_sy_sysid and objectid are both
+# contiguous from 1 (2026-12-01), so the table looks reloaded on each update: hash the
+# geometry instead. fire_year + fire_number + geometry is unique (53,992 records);
+# burn_severity_rating is left out so a rating change is reported as a modification
+hash_columns = ["fire_year", "fire_number", "geometry"]
+
+# commented out until a test run shows the runner handles its size (1,052,865
+# polygons, far larger than any other table)
+# ["whse_forest_vegetation.veg_burn_severity_sp"]
+# schedule = "monthly"
+
+["whse_forest_vegetation.veg_consolidated_cut_blocks_sp"]
+schedule = "monthly"
+
 ["whse_imagery_and_base_maps.mot_road_structure_sp"]
 schedule = "monthly"
+
+["whse_land_and_natural_resource.prot_historical_fire_polys_sp"]
+schedule = "monthly"
+# no id column, and a fire is often several polygons with identical attributes, so
+# the geometry is hashed. fire_date separates one pair with the same geometry
+# (2006 fire G70278). On 2026-12-01 one pair (1958 fire R00207) was identical in
+# every column
+hash_columns = ["fire_year", "fire_number", "fire_date", "geometry"]
+allow_duplicates = true
 
 ["whse_legal_admin_boundaries.abms_municipalities_sp"]
 schedule = "monthly"
@@ -134,4 +186,7 @@ schedule = "monthly"
 schedule = "monthly"
 
 ["whse_tantalis.ta_park_ecores_pa_svw"]
+schedule = "monthly"
+
+["whse_wildlife_management.wcp_ungulate_winter_range_sp"]
 schedule = "monthly"
