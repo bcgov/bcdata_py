@@ -69,6 +69,20 @@ def test_info_lowercase():
     assert json.loads(result.output)["primary_key"] is None
 
 
+def test_info_primary_key():
+    runner = CliRunner()
+    table = "whse_fish.pscis_remediation_svw"
+    result = runner.invoke(cli, ["info", table, "--primary-key"])
+    assert result.exit_code == 0
+    assert result.output == "STREAM_CROSSING_ID\n"
+    result = runner.invoke(cli, ["info", table, "--primary-key", "--lowercase"])
+    assert result.output == "stream_crossing_id\n"
+    # no primary key: an empty line, not "None"
+    result = runner.invoke(cli, ["info", AIRPORTS_TABLE, "--primary-key"])
+    assert result.exit_code == 0
+    assert result.output == "\n"
+
+
 def test_cat():
     runner = CliRunner()
     expected_count = bcdata.get_count(AIRPORTS_TABLE)

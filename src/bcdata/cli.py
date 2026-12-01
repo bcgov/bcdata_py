@@ -125,6 +125,12 @@ def list(refresh, lowercase):
     help="Print the description of the dateset.",
 )
 @click.option(
+    "--primary-key",
+    "meta_member",
+    flag_value="primary_key",
+    help="Print the primary key column of the dataset (empty if it has none).",
+)
+@click.option(
     "--lowercase",
     "-l",
     is_flag=True,
@@ -152,7 +158,9 @@ def info(dataset, indent, meta_member, lowercase, verbose, quiet):
         for column in info["schema"]:
             column["column_name"] = column["column_name"].lower()
     if meta_member:
-        click.echo(info[meta_member])
+        value = info[meta_member]
+        # an empty line, not "None", for an item that has no value (eg no primary key)
+        click.echo("" if value is None else value)
     else:
         click.echo(json.dumps(info, indent=indent))
 
