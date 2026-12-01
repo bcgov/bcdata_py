@@ -387,3 +387,14 @@ def test_large_integers_tracked():
     columns.arrays([{"BIG": 2**53, "SMALL": 1}, {"BIG": 5, "SMALL": True}])
     assert columns.large_integers == {"BIG"}
     assert "big" not in columns.integer_columns()
+
+
+def test_compression_level():
+    from bcdata.parquet import ZSTD_LEVEL, _compression_level
+
+    assert _compression_level("zstd", None) == ZSTD_LEVEL == 15
+    assert _compression_level("ZSTD", None) == ZSTD_LEVEL
+    assert _compression_level("zstd", 3) == 3
+    # other codecs keep their default (snappy takes no level)
+    assert _compression_level("snappy", None) is None
+    assert _compression_level("lz4", None) is None

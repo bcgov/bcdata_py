@@ -72,6 +72,10 @@ HILBERT_LEVEL = 16
 NULL_HILBERT = 2 ** (2 * HILBERT_LEVEL)  # sorts null/empty geometries last
 
 GEOPARQUET_VERSION = "2.0.0"
+# zstd level used unless another is given. Arrow defaults to level 1; the GeoParquet
+# distribution best practices recommend 15 or higher, and gains above 15 are small
+# https://github.com/opengeospatial/geoparquet/blob/main/format-specs/distributing-geoparquet.md
+ZSTD_LEVEL = 15
 SRID = 3005
 
 # shapely type id -> GeoParquet geometry_types name
@@ -212,6 +216,14 @@ def _geo_metadata(pyproj_crs_json, geometry_types, bbox):
     }
 
 
+def _compression_level(compression, compression_level):
+    """The compression level to write with: ZSTD_LEVEL for zstd unless one is given
+    (other codecs keep their own default, and some, eg snappy, take no level)"""
+    if compression_level is None and str(compression).lower() == "zstd":
+        return ZSTD_LEVEL
+    return compression_level
+
+
 def _check_download(con, staging_path, table, n_features, n_expected, primary_key):
     """Fail if features are missing or duplicated
 
@@ -301,7 +313,8 @@ def to_parquet(
             BCWFS.get_sortkey). Requests are always sorted, even when the download
             fits in one request, so features arrive in the same order every time.
         row_group_size: maximum rows per parquet row group
-        compression, compression_level: parquet compression
+        compression, compression_level: parquet compression. The level defaults to
+            ZSTD_LEVEL (15) for zstd, and to the codec's own default otherwise
         check: fail with DownloadCheckError if the number of features received
             differs from the count reported by WFS, or the primary key (when
             known) has duplicates - either indicates features were missed or
@@ -311,6 +324,7 @@ def to_parquet(
     """
     if row_group_size < 1:
         raise ValueError(f"row_group_size must be at least 1, got {row_group_size}")
+    compression_level = _compression_level(compression, compression_level)
 
     WFS = BCWFS()
     table = WFS.validate_name(dataset)
