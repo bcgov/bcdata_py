@@ -398,3 +398,26 @@ def test_compression_level():
     # other codecs keep their default (snappy takes no level)
     assert _compression_level("snappy", None) is None
     assert _compression_level("lz4", None) is None
+
+
+def test_gdal_schema_metadata():
+    import pyarrow as pa
+
+    from bcdata.parquet import _gdal_schema_metadata
+
+    fields = [pa.field("id", pa.int64()), pa.field("code", pa.string())]
+    # an integer primary key is named as GDAL's feature id (FID) column
+    assert _gdal_schema_metadata(fields, "id") == {"gdal:schema": json.dumps({"fid": "id"})}
+    # GDAL FIDs are integers: no fid for other keys, or no key
+    assert _gdal_schema_metadata(fields, "code") == {}
+    assert _gdal_schema_metadata(fields, None) == {}
+    assert _gdal_schema_metadata(fields, "missing") == {}
+
+
+def test_gdal_fid(tmp_path):
+    # live: a table with an integer primary key names it as the GDAL FID column
+    out = tmp_path / "parks.parquet"
+    bcdata.to_parquet("whse_admin_boundaries.clab_national_parks", str(out), count=2)
+    meta = pq.read_metadata(out).metadata
+    assert json.loads(meta[b"gdal:schema"]) == {"fid": "national_park_id"}
+    assert json.loads(meta[b"bcdata"])["primary_key"] == "national_park_id"

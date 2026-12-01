@@ -243,6 +243,8 @@ geometry in `geometry`, in EPSG:3005 (BC Albers). Keys generated from `hash_colu
 added to it. Rows are sorted along a Hilbert curve, in row groups of up to 50,000 rows,
 zstd compressed (level 15), following the
 [GeoParquet distribution best practices](https://github.com/opengeospatial/geoparquet/blob/main/format-specs/distributing-geoparquet.md).
+An integer primary key is also named in a `gdal:schema` metadata key (`{"fid": "<column>"}`),
+so GDAL (eg QGIS, ogr2ogr) reads it as each feature's FID.
 
 The file footer has a `bcdata` metadata key, a JSON object describing the download. It is
 added after the rows are written, so read it from the file metadata, not the schema:
