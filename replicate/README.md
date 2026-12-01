@@ -14,11 +14,27 @@ If you're using the mirror's data rather than running the script, start at
 The script needs the `replicate` dependency group (fit_changedetector, obstore):
 
     uv sync --group replicate
-    uv run python replicate/replicate.py --dest s3://bucket/prefix [--tables a,b] [--force]
+    export BCDATA_REPLICATION_DEST=s3://bucket/prefix
+    uv run python replicate/replicate.py [--tables a,b] [--force]
+
+`BCDATA_REPLICATION_DEST` (or `--dest`, which overrides it) is the mirror location: the
+full URL of an object store prefix, including the bucket or container, or a local folder.
+For example:
+
+| Destination | Example |
+|---|---|
+| S3 (or S3 compatible, see credentials below) | `s3://bucket/prefix` |
+| Azure Blob Storage | `az://container/prefix` |
+| Google Cloud Storage | `gs://bucket/prefix` |
+| local folder | `/tmp/mirror` or `file:///tmp/mirror` |
+
+A value without a scheme is always a local folder. The bucket is never read from
+other environment variables. Everything the script writes goes under this location
+(see [Destination layout](#destination-layout)). Use a separate prefix for trial runs.
 
 | Option | |
 |---|---|
-| `--dest` | the destination (default: `$BCDATA_REPLICATION_DEST`): an object store URL (`s3://bucket/prefix`, `az://container/prefix`, `gs://bucket/prefix`) or a local folder |
+| `--dest` | the destination, overriding `$BCDATA_REPLICATION_DEST` (one of the two is required) |
 | `--tables` | comma separated tables to check (default: all in `replication.toml`) |
 | `--force` | check tables even if they aren't due |
 | `--report` | write a markdown report to this file: the failed tables and their errors, or with `--validate` the problems found. Written only if there is something to report |
@@ -26,7 +42,7 @@ The script needs the `replicate` dependency group (fit_changedetector, obstore):
 | `-v` | debug logging |
 | `--validate` | check `replication.toml` against the live WFS instead of replicating (see [Configuration](#configuration)) |
 
-Files are transferred with obstore. Credentials and endpoints come from each service's
+Files are transferred with obstore. Credentials and endpoints (but not the destination) come from each service's
 standard environment variables, eg `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
 `AWS_ENDPOINT_URL` for S3 (plus `AWS_ALLOW_HTTP=true` for a plain http endpoint), or
 `AZURE_STORAGE_ACCOUNT_NAME` and `AZURE_STORAGE_ACCOUNT_KEY` for Azure.
