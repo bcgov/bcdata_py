@@ -153,8 +153,10 @@ schedule = "monthly"
 # burn_severity_rating is left out so a rating change is reported as a modification
 hash_columns = ["fire_year", "fire_number", "geometry"]
 
-["whse_forest_vegetation.veg_burn_severity_sp"]
-schedule = "monthly"
+# commented out until a test run shows the runner handles its size (1,052,865
+# polygons, far larger than any other table)
+# ["whse_forest_vegetation.veg_burn_severity_sp"]
+# schedule = "monthly"
 
 ["whse_forest_vegetation.veg_consolidated_cut_blocks_sp"]
 schedule = "monthly"
