@@ -120,6 +120,9 @@ primary_key = "rmf_skey"
 ["whse_forest_vegetation.ogsr_priority_def_area_cur_sp"]
 primary_key = "ogsr_pdac_sysid"
 
+["whse_forest_vegetation.veg_burn_severity_sp"]
+primary_key = "veg_fs_sysid"
+
 ["whse_forest_vegetation.veg_comp_lyr_r1_poly"]
 primary_key = "feature_id"
 
