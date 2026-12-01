@@ -1,8 +1,11 @@
-"""Validate the bundled table metadata (data/table_metadata.toml) against the live services.
+"""Validate the table metadata against the live services.
 
-Checks that every table exists in the WFS, that each primary_key and sort_key column
-is present in the WFS table schema, and that each bcdc_object_name lets the BC Data Catalogue
-search find the table's schema. Column values are not checked for uniqueness.
+data/table_metadata.toml (bundled with the package): checks that every table exists in
+the WFS, that each primary_key and sort_key column is present in the WFS table schema,
+and that each bcdc_object_name lets the BC Data Catalogue search find the table's
+schema. Column values are not checked for uniqueness.
+
+The replication config is validated separately: python replicate/replicate.py --validate
 
     python scripts/validate_tables.py [--report report.md]
 
@@ -29,10 +32,10 @@ def find_problems():
     """Return a list of (table, problem description) for invalid table metadata"""
     WFS = bcdata.wfs.BCWFS()
     available = {t.lower() for t in WFS.list_tables()}
-    # check key columns against the WFS schema, which is what paged requests use.
+    problems = []
+    # check columns against the WFS schema, which is what paged requests use.
     # _get_schemas describes many tables per request, rather than one request per table
     schemas = WFS._get_schemas(sorted(t.upper() for t in bcdata.table_metadata if t in available))
-    problems = []
     for table, fields in sorted(bcdata.table_metadata.items()):
         if table not in available:
             problems.append((table, "table not available via WFS"))
@@ -66,8 +69,8 @@ def write_report(problems, path):
     lines += [
         "",
         (
-            "Update or remove the affected entries in `data/table_metadata.toml`, then confirm "
-            "with `python scripts/validate_tables.py`. This issue is closed automatically when "
+            "Update or remove the affected entries in `data/table_metadata.toml`, then "
+            "confirm with `python scripts/validate_tables.py`. This issue is closed automatically when "
             "validation passes."
         ),
     ]
