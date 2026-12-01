@@ -6,8 +6,8 @@ tables listed in `replication.toml`, and logs what changed in each table between
 - `replication.toml`: the tables to replicate, and how to detect changes in each
 - `replicate.py`: the script, run on a schedule by `.github/workflows/replicate.yml`
 
-If you're using the mirror's data rather than running the script, start at
-[Destination layout](#destination-layout).
+The public mirror is at `https://nrs.objectstore.gov.bc.ca/pksfbm/bcdata`. If you're using
+its data rather than running the script, start at [Destination layout](#destination-layout).
 
 ## Running
 
@@ -206,6 +206,34 @@ is the run's start time, `YYYYMMDDTHHMMSSZ` (UTC).
 Every table has the first three files. The `changes/` folder is optional: it exists only for
 tables with `keep_change_records = true` in `replication.toml` (default false), and only
 once such a table has changed. Don't expect it for other tables.
+
+### The public mirror
+
+The public mirror's `<dest>` is `https://nrs.objectstore.gov.bc.ca/pksfbm/bcdata`. Anyone
+can read its files over https, with no credentials needed. Listing is not allowed, so start
+from the manifest. For example:
+
+- https://nrs.objectstore.gov.bc.ca/pksfbm/bcdata/manifest.json
+- https://nrs.objectstore.gov.bc.ca/pksfbm/bcdata/whse_fish.pscis_remediation_svw/whse_fish.pscis_remediation_svw.parquet
+- https://nrs.objectstore.gov.bc.ca/pksfbm/bcdata/whse_fish.pscis_remediation_svw/changes.json
+
+To list the tables and when each last changed:
+
+    curl -s https://nrs.objectstore.gov.bc.ca/pksfbm/bcdata/manifest.json \
+      | jq -r '.tables | to_entries[] | select(.value.replicated) | "\(.key)  \(.value.changed)"'
+
+To query a table with DuckDB, reading straight from the mirror (only the parts of the file
+needed are downloaded):
+
+```sql
+INSTALL spatial;
+LOAD spatial;
+SELECT count(*), ST_AsText(ST_Extent_Agg(geometry))
+FROM 'https://nrs.objectstore.gov.bc.ca/pksfbm/bcdata/whse_fish.pscis_remediation_svw/whse_fish.pscis_remediation_svw.parquet';
+```
+
+With geopandas, `gpd.read_parquet(url)` reads a https URL if fsspec and aiohttp are
+installed. Otherwise, download the file first.
 
 ### `<table>.parquet`
 
