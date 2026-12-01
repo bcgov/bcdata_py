@@ -257,4 +257,4 @@ def test_bc2pg_deprecated(caplog):
         ):
             bcdata.bc2pg(AIRPORTS_TABLE, DB_URL, schema_only=True, append=True)
     assert caplog.text.count("bc2pg is deprecated") == 1
-    assert "issues/270" in caplog.text
+    assert "postgresql.md" in caplog.text

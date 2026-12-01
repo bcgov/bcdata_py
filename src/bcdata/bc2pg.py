@@ -18,10 +18,10 @@ from bcdata.wfs import BCWFS
 log = logging.getLogger(__name__)
 
 # what to use instead of bc2pg - also shown by the CLI's help (see cli.py)
+# the URL is printed by installed versions: keep postgresql.md at this path on main
 DEPRECATION_ADVICE = (
-    "Load data to PostgreSQL with ogr2ogr instead (eg from bcdata cat, or from "
-    "GeoParquet files written by bcdata parquet) - see "
-    "https://github.com/bcgov/bcdata_py/issues/270"
+    "Load data to PostgreSQL with ogr2ogr instead - see "
+    "https://github.com/bcgov/bcdata_py/blob/main/postgresql.md"
 )
 DEPRECATION_MESSAGE = (
     f"bc2pg is deprecated and will be removed in a future release. {DEPRECATION_ADVICE}"
@@ -85,7 +85,7 @@ def bc2pg(
 ):
     """Request table definition from bcdc and replicate in postgres
 
-    Deprecated, see https://github.com/bcgov/bcdata_py/issues/270
+    Deprecated, see https://github.com/bcgov/bcdata_py/blob/main/postgresql.md
     """
     # log the notice so it is visible (bcdata suppresses python warnings on import),
     # and also raise a DeprecationWarning for tools that look for one
