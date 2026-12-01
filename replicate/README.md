@@ -6,6 +6,9 @@ tables listed in `replication.toml`, and logs what changed in each table between
 - `replication.toml`: the tables to replicate, and how to detect changes in each
 - `replicate.py`: the script, run on a schedule by `.github/workflows/replicate.yml`
 
+If you're using the mirror's data rather than running the script, start at
+[Destination layout](#destination-layout).
+
 ## Running
 
 The script needs the `replicate` dependency group (fit_changedetector, obstore):
@@ -18,17 +21,17 @@ The script needs the `replicate` dependency group (fit_changedetector, obstore):
 | `--dest` | the destination (default: `$BCDATA_REPLICATION_DEST`): an object store URL (`s3://bucket/prefix`, `az://container/prefix`, `gs://bucket/prefix`) or a local folder |
 | `--tables` | comma separated tables to check (default: all in `replication.toml`) |
 | `--force` | check tables even if they aren't due |
-| `--report` | on failure, write the failed tables and their errors to this markdown file |
-| `--validate` | check `replication.toml` against the live WFS instead of replicating (see below) |
+| `--report` | write a markdown report to this file: the failed tables and their errors, or with `--validate` the problems found. Written only if there is something to report |
 | `--failed-tables` | on failure, write the failed tables to this file, comma separated (as `--tables` takes them) |
 | `-v` | debug logging |
+| `--validate` | check `replication.toml` against the live WFS instead of replicating (see [Configuration](#configuration)) |
 
 Files are transferred with obstore. Credentials and endpoints come from each service's
 standard environment variables, eg `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
 `AWS_ENDPOINT_URL` for S3 (plus `AWS_ALLOW_HTTP=true` for a plain http endpoint), or
 `AZURE_STORAGE_ACCOUNT_NAME` and `AZURE_STORAGE_ACCOUNT_KEY` for Azure.
 
-Exit codes: `0` every due table was checked, `1` one or more tables failed.
+Exit codes (replication): `0` every due table was checked, `1` one or more tables failed.
 
 ## Configuration
 
@@ -43,13 +46,15 @@ other, never both.
 
 After editing, check the file against the live services:
 
-    python replicate/replicate.py --validate [--report report.md]
+    uv run python replicate/replicate.py --validate [--report report.md]
 
 This checks that the file is valid, that every table is available via WFS, and that every
 `hash_columns` / `ignore_columns` column exists in its table. It doesn't need the
-`replicate` dependency group. Exit codes: `0` valid, `3` problems found (listed in the log,
-and in `--report` if given), anything else: the check could not run (eg the services could
-not be reached).
+`replicate` dependency group.
+
+Exit codes (`--validate`): `0` valid, `3` problems found (listed in the log, and in
+`--report` if given), anything else: the check could not run (eg the services could not be
+reached).
 
 `.github/workflows/validate-tables.yml` runs it on pull requests that change this folder,
 and weekly alongside the `data/table_metadata.toml` check (`scripts/validate_tables.py`),
@@ -58,22 +63,26 @@ opening an issue if either finds problems.
 ## Behaviour
 
 Each run reads `manifest.json` from the destination and checks the tables that are due: those
-never checked, or last checked at least one schedule interval ago (less 12 hours, so a
-table checked partway through one daily run is due at the start of the run one interval
-later). For each due table:
+never checked, or last checked at least one schedule interval ago. Schedules have 12 hours'
+slack, because a table is checked partway through a run: a weekly table checked at 09:40 is
+due again at the 09:17 run seven days later, not the day after.
 
-1. Download the whole table with `bcdata.to_parquet` to a temp file (no filters). If the
-   download fails its consistency check (the source probably changed during the download),
-   it is retried once.
+For each due table:
+
+1. Download the whole table with `bcdata.to_parquet` to a temp file (no filters). The
+   download is checked for missing or repeated records: the record count must match the
+   count the WFS reported, and the primary key (if any) must be unique. Paging through a
+   table that is edited during the download can skip or repeat records, so a download that
+   fails this check is retried once.
 2. For `hash_columns` tables without `allow_duplicates`: fail if any records share
    `hash_columns` values. Checked on every download, so a key that stops being unique is
    reported the first time it happens.
 3. Compare the download's footer metadata with the mirror file's (reading only the
    mirror file's footer):
+   - **initial**: no mirror file yet. A change log row is added and the file uploaded.
    - **unchanged**: same `content_hash` and the same catalogue metadata (`description`,
      `comments`, `columns`, `catalogue`). Only the table's `checked` time and `status` in
      `manifest.json` are updated (the mirror file isn't replaced).
-   - **initial**: no mirror file yet. A change log row is added and the file uploaded.
    - **metadata**: same `content_hash`, but the catalogue metadata changed. A change log
      row is added and the file uploaded (no diff: the records are the same).
    - **changed**: different `content_hash`. The previous mirror file is downloaded and the
@@ -82,8 +91,9 @@ later). For each due table:
 4. Before logging a change, the table's key (`key_column` and `hash_columns`) is compared
    with the last change log row's. If it differs, the table fails unless `rekey = true` is
    set for it.
-5. Uploads are ordered so that every uploaded mirror file has a change log row: change
-   records file, then `changes.parquet`, `changes.json`, and the mirror file last.
+5. Uploads are ordered so that every uploaded mirror file has a change log row: the change
+   records file (with `keep_change_records` only), then `changes.parquet`, `changes.json`,
+   and the mirror file last.
 6. `manifest.json` is written after each table, so progress survives a failed or
    cancelled run.
 
@@ -95,10 +105,13 @@ check), and the table is still due on the next run.
 Tables removed from `replication.toml` stay in `manifest.json`, marked
 `"replicated": false`: their files are still in the mirror, but no longer updated.
 
-If the BC Data Catalogue lookup fails, `bcdata.to_parquet` still writes the file, without
-catalogue metadata. When the mirror file has catalogue metadata and the download doesn't,
-an unchanged table is recorded as unchanged (metadata not compared), and a changed table
-fails rather than replace the mirror file with one missing its metadata.
+If the BC Data Catalogue lookup fails, `bcdata.to_parquet` still writes the file, but
+without catalogue metadata. If the mirror file has catalogue metadata and the download
+doesn't:
+
+- records unchanged: the check is recorded as unchanged, without comparing the metadata
+- records changed: the table fails, rather than replace the mirror file with one that is
+  missing its metadata
 
 ### Diffing
 
@@ -139,10 +152,26 @@ is the run's start time, `YYYYMMDDTHHMMSSZ` (UTC).
 ### `<table>.parquet`
 
 The file written by `bcdata.to_parquet`, unmodified: GeoParquet, lowercase column names,
-geometry in `geometry`. Keys generated from `hash_columns` are not added to it.
+geometry in `geometry`, in EPSG:3005 (BC Albers). Keys generated from `hash_columns` are not
+added to it.
 
-The file footer has a `bcdata` metadata key (JSON; read it with
-`pyarrow.parquet.read_metadata`, not `read_schema`) describing the download, including:
+The file footer has a `bcdata` metadata key, a JSON object describing the download. It is
+added after the rows are written, so read it from the file metadata, not the schema:
+
+```python
+import json
+import pyarrow.parquet as pq
+
+meta = json.loads(pq.read_metadata("whse_fish.pscis_assessment_svw.parquet").metadata[b"bcdata"])
+```
+
+```sql
+-- DuckDB
+SELECT decode(value) FROM parquet_kv_metadata('whse_fish.pscis_assessment_svw.parquet')
+WHERE decode(key) = 'bcdata';
+```
+
+Its fields include:
 
 | Field | |
 |---|---|
@@ -208,17 +237,18 @@ Each table's entry:
 | `size` | the mirror file's size in bytes |
 | `etag` | the mirror file's ETag as the store returned it on upload, quoted as in an HTTP `ETag` header. Compare it with a HEAD request's to tell whether a copy is current without downloading the file. It is not necessarily an MD5 of the file: S3-compatible stores give multipart uploads (files over 5 MB) a different form of ETag |
 | `changes` | the readable change log (`changes.json`), relative to the manifest |
-| `feature_count`, `primary_key`, `schema_hash`, `content_hash`, `downloaded` | from the mirror file's `bcdata` footer metadata |
-| `geometry_types`, `bbox` | from the mirror file's GeoParquet `geo` metadata (`bbox` is absent when the table has no geometries) |
+| `feature_count` | from the mirror file's `bcdata` footer metadata |
+| `geometry_types`, `bbox` | from the mirror file's GeoParquet `geo` metadata. `bbox` is `[xmin, ymin, xmax, ymax]` in EPSG:3005 (BC Albers), not longitude/latitude, and is absent when the table has no geometries |
+| `primary_key`, `schema_hash`, `content_hash`, `downloaded` | from the mirror file's `bcdata` footer metadata |
 | `replicated` | false if the table has been removed from `replication.toml` (its files are kept, but no longer updated) |
 | `status` | result of the last successful check: `unchanged`, `initial`, `metadata` or `changed` |
 | `checked` | time of the last successful check |
 | `changed` | time of the last change (the last change log row) |
 | `last_failure` | `{"time": …, "error": …}` if the last check failed; absent otherwise |
 
-The fields from `title` to `downloaded` describe the mirror file, and change only when it is
-replaced. A table that has failed every check so far has only `replicated` and
-`last_failure`.
+Every field except `replicated`, `status`, `checked`, `changed` and `last_failure` describes
+the mirror file, and changes only when the file is replaced. A table that has failed every
+check so far has only `replicated` and `last_failure`.
 
 The manifest is written after each table's files are uploaded, so for a moment after a
 table changes the manifest still describes the previous file. To be sure which version you
@@ -227,16 +257,17 @@ have, compare the `content_hash` in the parquet file's own footer.
 ### `changes.parquet`
 
 The table's change log: one row per `initial`, `metadata` or `changed` check (unchanged
-checks are not logged). Key lists are list columns, so reading only the summary columns
-doesn't read them.
+checks are not logged). A row's `kind` is the check's result, the same value the manifest's
+`status` takes after that check. Key lists are list columns, so reading only the summary
+columns doesn't read them.
 
 | Column | Type | |
 |---|---|---|
-| `_commit_timestamp` | timestamp[s, UTC] | the run's start time |
+| `_commit_timestamp` | timestamp[s, UTC] | the run's start time (the same for every table in a run) |
 | `kind` | string | `initial`, `changed` or `metadata` |
 | `data_changed` | bool | records inserted, deleted or updated, or columns added or removed (true for `initial`) |
 | `metadata_changed` | list\<string\> | catalogue metadata fields that changed (`description`, `comments`, `columns`, `catalogue`); null for `initial` |
-| `previous_content_hash`, `current_content_hash` | string | from the two files' footers |
+| `previous_content_hash`, `current_content_hash` | string | from the two files' footers. The `previous_*` columns are null for `initial` |
 | `previous_schema_hash`, `current_schema_hash` | string | |
 | `previous_feature_count`, `current_feature_count` | int64 | |
 | `previous_downloaded`, `current_downloaded` | string | |
