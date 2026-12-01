@@ -400,24 +400,40 @@ def test_compression_level():
     assert _compression_level("lz4", None) is None
 
 
-def test_gdal_schema_metadata():
+def test_gdal_metadata():
     import pyarrow as pa
 
-    from bcdata.parquet import _gdal_schema_metadata
+    from bcdata.parquet import _gdal_metadata
 
     fields = [pa.field("id", pa.int64()), pa.field("code", pa.string())]
     # an integer primary key is named as GDAL's feature id (FID) column
-    assert _gdal_schema_metadata(fields, "id") == {"gdal:schema": json.dumps({"fid": "id"})}
+    assert _gdal_metadata(fields, "id") == {"gdal:schema": json.dumps({"fid": "id"})}
     # GDAL FIDs are integers: no fid for other keys, or no key
-    assert _gdal_schema_metadata(fields, "code") == {}
-    assert _gdal_schema_metadata(fields, None) == {}
-    assert _gdal_schema_metadata(fields, "missing") == {}
+    assert _gdal_metadata(fields, "code") == {}
+    assert _gdal_metadata(fields, None) == {}
+    assert _gdal_metadata(fields, "missing") == {}
+    # column comments (empty ones and unknown columns left out), and the table comment
+    meta = _gdal_metadata(
+        fields,
+        "code",
+        {"id": "the id", "code": None, "other": "not a column"},
+        "a table",
+    )
+    assert json.loads(meta["gdal:schema"]) == {"columns": {"id": {"comment": "the id"}}}
+    assert json.loads(meta["gdal:metadata"]) == {"": {"DESCRIPTION": "a table"}}
 
 
-def test_gdal_fid(tmp_path):
-    # live: a table with an integer primary key names it as the GDAL FID column
+def test_gdal_fid_and_comments(tmp_path):
+    # live: a table with an integer primary key names it as the GDAL FID column, and
+    # the table and column comments are recorded for GDAL
     out = tmp_path / "parks.parquet"
     bcdata.to_parquet("whse_admin_boundaries.clab_national_parks", str(out), count=2)
     meta = pq.read_metadata(out).metadata
-    assert json.loads(meta[b"gdal:schema"]) == {"fid": "national_park_id"}
-    assert json.loads(meta[b"bcdata"])["primary_key"] == "national_park_id"
+    bcdata_meta = json.loads(meta[b"bcdata"])
+    gdal_schema = json.loads(meta[b"gdal:schema"])
+    assert gdal_schema["fid"] == "national_park_id" == bcdata_meta["primary_key"]
+    commented = {k: v for k, v in bcdata_meta["columns"].items() if v}
+    assert commented
+    assert gdal_schema["columns"] == {k: {"comment": v} for k, v in commented.items()}
+    description = json.loads(meta[b"gdal:metadata"])[""]["DESCRIPTION"]
+    assert description == (bcdata_meta["comments"] or bcdata_meta["description"])
