@@ -372,13 +372,15 @@ write a GeoParquet file with `bcdata parquet`, load it with `ogr2ogr`, and run a
 
     $ bcdata parquet bc-airports -o airports.parquet
 
-    $ ogr2ogr -f PostgreSQL PG:$DATABASE_URL airports.parquet \
+    $ ogr2ogr --config OGR2OGR_USE_ARROW_API NO \
+        -f PostgreSQL PG:$DATABASE_URL airports.parquet \
         -nln whse_imagery_and_base_maps.gsr_airports_svw \
         -lco GEOMETRY_NAME=geom
 
     $ bcdata parquet WHSE_LEGAL_ADMIN_BOUNDARIES.ABMS_MUNICIPALITIES_SP -o municipalities.parquet
 
-    $ ogr2ogr -f PostgreSQL PG:$DATABASE_URL municipalities.parquet \
+    $ ogr2ogr --config OGR2OGR_USE_ARROW_API NO \
+        -f PostgreSQL PG:$DATABASE_URL municipalities.parquet \
         -nln whse_legal_admin_boundaries.abms_municipalities_sp \
         -lco GEOMETRY_NAME=geom -nlt PROMOTE_TO_MULTI
 
@@ -400,6 +402,9 @@ Notes:
 - This needs GDAL with the Parquet driver, to read GeoParquet 2.0 (tested with GDAL 3.13;
   check with `ogrinfo --formats | grep Parquet`).
 - The CRS (EPSG:3005) and column types (eg dates, integers) are read from the file.
+- The table and column descriptions from the BC Data Catalogue are written as the
+  table and column comments. Column comments need `--config OGR2OGR_USE_ARROW_API NO`:
+  without it, `ogr2ogr` copies GeoParquet with a faster method that drops them.
 - Where a table has an integer primary key (in bcdata's table metadata), the file names
   it as the feature id, and `ogr2ogr` makes it the table's primary key. GDAL feature ids
   must be integers, so other tables get a generated `ogc_fid` key. To use a non-integer
@@ -413,7 +418,8 @@ Notes:
 
       $ bcdata parquet $TABLE -o $TABLE.parquet
 
-      $ ogr2ogr -update -f PostgreSQL PG:$DATABASE_URL $TABLE.parquet \
+      $ ogr2ogr --config OGR2OGR_USE_ARROW_API NO \
+          -update -f PostgreSQL PG:$DATABASE_URL $TABLE.parquet \
           -nln $TABLE -lco GEOMETRY_NAME=geom -nlt PROMOTE_TO_MULTI \
           -doo CLOSING_STATEMENTS="ALTER TABLE $TABLE
             DROP COLUMN ogc_fid, ADD PRIMARY KEY ($PK)"
@@ -424,8 +430,9 @@ Notes:
   repeated, it fails without writing a file.
 
 Data can also be streamed to postgres with `bcdata cat`, with no file written. GeoJSON
-carries no CRS or primary key, so set the CRS with `-a_srs`, and for an integer primary
-key pass it as the FID column. The download is not checked.
+carries no CRS, primary key or comments, so set the CRS with `-a_srs`, and for an integer
+primary key pass it as the FID column. The download is not checked, and the table and
+columns get no comments.
 
     $ TABLE=whse_fish.pscis_remediation_svw
 
@@ -443,13 +450,14 @@ their geometry types, and when each was last checked.
 
     $ psql $DATABASE_URL -c "CREATE SCHEMA IF NOT EXISTS whse_fish"
 
-    $ ogr2ogr -f PostgreSQL PG:$DATABASE_URL \
+    $ ogr2ogr --config OGR2OGR_USE_ARROW_API NO -f PostgreSQL PG:$DATABASE_URL \
         /vsicurl/$MIRROR/whse_fish.pscis_assessment_svw/whse_fish.pscis_assessment_svw.parquet \
         -nln whse_fish.pscis_assessment_svw \
         -lco GEOMETRY_NAME=geom
 
-The notes above apply. Mirror files replicated before primary keys were recorded as the
-feature id get an `ogc_fid` key instead, until their data next changes.
+The notes above apply. Mirror files replicated before the primary key and comments were
+recorded for GDAL get an `ogc_fid` key and no comments instead, until their data next
+changes.
 
 ## Projections / CRS
 
