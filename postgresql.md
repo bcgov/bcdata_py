@@ -96,4 +96,4 @@ their geometry types, and when each was last checked.
         -nln whse_fish.pscis_assessment_svw \
         -lco GEOMETRY_NAME=geom
 
-The notes above apply.
+The notes above apply to this method as well.
