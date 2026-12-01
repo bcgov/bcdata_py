@@ -259,6 +259,20 @@ def _write_geodataframe(gdf, path, compression="zstd", compression_level=None):
     )
 
 
+def _gdal_schema_metadata(fields, primary_key):
+    """{"gdal:schema": ...} naming the primary key as the feature id (FID) column, or {}
+
+    GeoParquet recommends recording the feature identifier column in key/value
+    metadata, and gives GDAL's gdal:schema key as the example. GDAL then reads the
+    column as each feature's FID. GDAL FIDs are integers, and GDAL ignores a fid
+    naming any other type of column, so it is written for integer keys only
+    (the bcdata metadata records the primary key whatever its type)."""
+    types = {f.name: f.type for f in fields}
+    if primary_key and pa.types.is_integer(types.get(primary_key, pa.null())):
+        return {"gdal:schema": json.dumps({"fid": primary_key})}
+    return {}
+
+
 def _check_download(con, staging_path, table, n_features, n_expected, primary_key):
     """Fail if features are missing or duplicated
 
@@ -486,15 +500,13 @@ def to_parquet(
                     f.name for f in final_fields if f.name in integer_columns
                 ],
             }
-            final_schema = pa.schema(final_fields).with_metadata(
-                {
-                    "geo": json.dumps(
-                        _geo_metadata(
-                            crs_json, geometry_types, None if bbox is None else bbox.tolist()
-                        )
-                    )
-                }
-            )
+            schema_metadata = {
+                "geo": json.dumps(
+                    _geo_metadata(crs_json, geometry_types, None if bbox is None else bbox.tolist())
+                )
+            }
+            schema_metadata.update(_gdal_schema_metadata(final_fields, primary_key))
+            final_schema = pa.schema(final_fields).with_metadata(schema_metadata)
             provenance["schema_hash"] = _schema_hash(final_fields)
             hasher = _ContentHasher(provenance["schema_hash"], final_fields)
 
