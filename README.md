@@ -386,6 +386,27 @@ Load data to postgres with `ogr2ogr` (`bc2pg` is [deprecated](https://github.com
      Victoria Harbour (Shoal Point) Heliport
     (3 rows)
 
+Tables in the [GeoParquet mirror](replicate/README.md) can be loaded straight from it,
+without querying DataBC: `ogr2ogr` reads the file over https. The mirror's
+[manifest](https://nrs.objectstore.gov.bc.ca/pksfbm/bcdata/manifest.json) lists its tables
+and when each was last checked.
+
+    $ MIRROR=https://nrs.objectstore.gov.bc.ca/pksfbm/bcdata
+
+    $ psql $DATABASE_URL -c "CREATE SCHEMA IF NOT EXISTS whse_fish"
+
+    $ ogr2ogr -f PostgreSQL PG:$DATABASE_URL \
+        /vsicurl/$MIRROR/whse_fish.pscis_assessment_svw/whse_fish.pscis_assessment_svw.parquet \
+        -nln whse_fish.pscis_assessment_svw \
+        -lco GEOMETRY_NAME=geom
+
+The mirror files are GeoParquet 2.0, so this needs GDAL with the Parquet driver (tested
+with GDAL 3.13; check with `ogrinfo --formats | grep Parquet`). The CRS (EPSG:3005) is
+read from the file. For tables that mix single and multipart geometries (the manifest's
+`geometry_types`, eg `["MultiPolygon", "Polygon"]`), add `-nlt PROMOTE_TO_MULTI`. Where a table has an integer primary key, the file names it as the
+feature id, and `ogr2ogr` makes it the table's primary key (files replicated before
+this was added get an `ogc_fid` key instead, until their data next changes).
+
 ## Projections / CRS
 
 All data are as supplied from the server by default: BC Albers / `EPSG:3005`. 
