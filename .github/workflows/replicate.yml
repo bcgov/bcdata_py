@@ -5,8 +5,8 @@ name: Replicate tables
 # schedule in replication.toml and the mirror's manifest.json), so the workflow can run
 # daily whatever the tables' schedules.
 #
-# DRAFT: the schedule is commented out until a manual run has been checked. Before
-# the first run, set in the repository's `replication` environment:
+# Runs daily, and can be started manually. It needs, in the repository's
+# `replication` environment:
 #
 # - variable BCDATA_REPLICATION_DEST: the destination, eg s3://bucket/prefix
 # - variable AWS_ENDPOINT_URL: the S3 endpoint (leave unset for AWS)
@@ -32,8 +32,8 @@ on:
         required: false
         type: boolean
         default: false
-  # schedule:
-  #   - cron: '17 9 * * *'  # daily 09:17 UTC
+  schedule:
+    - cron: '17 9 * * *'  # daily 09:17 UTC
 
 permissions:
   contents: read
