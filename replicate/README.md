@@ -144,10 +144,14 @@ A folder per table, plus a manifest:
     <dest>/<table>/<table>.parquet                  latest copy of the table
     <dest>/<table>/changes.parquet                  change log, one row per change
     <dest>/<table>/changes.json                     the change log without the key lists
-    <dest>/<table>/changes/<timestamp>.parquet      changed records (keep_change_records only)
+    <dest>/<table>/changes/<timestamp>.parquet      optional: changed records (keep_change_records only)
 
 `<table>` is the lowercase table name, eg `whse_fish.pscis_assessment_svw`. `<timestamp>`
 is the run's start time, `YYYYMMDDTHHMMSSZ` (UTC).
+
+Every table has the first three files. The `changes/` folder is optional: it exists only for
+tables with `keep_change_records = true` in `replication.toml` (default false), and only
+once such a table has changed. Don't expect it for other tables.
 
 ### `<table>.parquet`
 
@@ -303,9 +307,13 @@ The change log without the key list columns, as readable JSON, rebuilt from
 
 `columns_retyped` is an object here, not a JSON string.
 
-### `changes/<timestamp>.parquet`
+### `changes/<timestamp>.parquet` (optional)
 
-With `keep_change_records = true`, the records that changed, as full rows from the
+Written only for tables with `keep_change_records = true` (default false), one file per
+`changed` check. For other tables, the change log has the counts and keys of the changed
+records but not the records themselves.
+
+The records that changed, as full rows from the
 previous and current files, laid out as a Delta Lake change data feed: the table's
 columns plus
 
