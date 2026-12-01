@@ -43,6 +43,32 @@ def test_list():
     assert AIRPORTS_TABLE in result.output
 
 
+def test_list_lowercase():
+    runner = CliRunner()
+    result = runner.invoke(cli, ["list", "--lowercase"])
+    assert result.exit_code == 0
+    assert AIRPORTS_TABLE.lower() in result.output.splitlines()
+    assert AIRPORTS_TABLE not in result.output
+
+
+def test_info_lowercase():
+    # names match those written by bcdata parquet, and cat/dump --lowercase
+    runner = CliRunner()
+    result = runner.invoke(cli, ["info", "whse_fish.pscis_remediation_svw", "--lowercase"])
+    assert result.exit_code == 0
+    info = json.loads(result.output)
+    assert info["name"] == "whse_fish.pscis_remediation_svw"
+    assert info["primary_key"] == "stream_crossing_id"
+    columns = [c["column_name"] for c in info["schema"]]
+    assert "stream_crossing_id" in columns
+    assert columns == [c.lower() for c in columns]
+    # a single item, and a table without a primary key
+    result = runner.invoke(cli, ["info", AIRPORTS_TABLE, "--lowercase", "--name"])
+    assert result.output.strip() == AIRPORTS_TABLE.lower()
+    result = runner.invoke(cli, ["info", AIRPORTS_TABLE, "-l"])
+    assert json.loads(result.output)["primary_key"] is None
+
+
 def test_cat():
     runner = CliRunner()
     expected_count = bcdata.get_count(AIRPORTS_TABLE)

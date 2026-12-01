@@ -224,6 +224,9 @@ Options:
   --count           Print the count of features.
   --name            Print the table name of the dateset.
   --description     Print the description of the dateset.
+  -l, --lowercase   Print the table name, primary key and column names as
+                    lowercase (as bcdata parquet and cat/dump --lowercase
+                    write them)
   -v, --verbose     Increase verbosity.
   -q, --quiet       Decrease verbosity.
   --help            Show this message and exit.
@@ -239,8 +242,9 @@ Usage: bcdata list [OPTIONS]
   List DataBC layers available via WFS
 
 Options:
-  -r, --refresh  Refresh the cached list
-  --help         Show this message and exit.
+  -r, --refresh    Refresh the cached list
+  -l, --lowercase  Print table names as lowercase
+  --help           Show this message and exit.
 ```
 
 #### parquet

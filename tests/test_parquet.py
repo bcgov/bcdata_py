@@ -45,7 +45,7 @@ def test_native_geometry_type(airports):
 
 def test_provenance_metadata(airports):
     meta = json.loads(pq.read_metadata(airports).metadata[b"bcdata"])
-    assert meta["source"] == AIRPORTS_TABLE
+    assert meta["source"] == AIRPORTS_TABLE.lower()
     assert meta["feature_count"] == bcdata.get_count(AIRPORTS_TABLE)
     assert meta["columns"]["airport_name"]
     assert meta["catalogue"]["url"].startswith("https://catalogue.data.gov.bc.ca/dataset/")
