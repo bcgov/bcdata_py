@@ -153,10 +153,10 @@ schedule = "monthly"
 # burn_severity_rating is left out so a rating change is reported as a modification
 hash_columns = ["fire_year", "fire_number", "geometry"]
 
-# commented out until a test run shows the runner handles its size (1,052,865
-# polygons, far larger than any other table)
-# ["whse_forest_vegetation.veg_burn_severity_sp"]
-# schedule = "monthly"
+["whse_forest_vegetation.veg_burn_severity_sp"]
+schedule = "monthly"
+# the largest table (1,052,865 polygons). Tested locally 2026-12-01: download about
+# 17 minutes, 289 MB file, peak memory 2.4 GB (initial load) and 7.6 GB (compare)
 
 ["whse_forest_vegetation.veg_consolidated_cut_blocks_sp"]
 schedule = "monthly"
