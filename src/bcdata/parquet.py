@@ -479,7 +479,8 @@ def to_parquet(
                 if c.get("column_name") in columns.names
             }
             provenance = {
-                "source": table,
+                # lowercase, like the column names and primary key
+                "source": table.lower(),
                 "source_url": WFS.wfs_url,
                 "query": query,
                 "bounds": list(bounds) if bounds else None,

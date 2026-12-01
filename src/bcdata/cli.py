@@ -1,3 +1,4 @@
+import copy
 import json
 import logging
 import os
@@ -92,12 +93,13 @@ def cli():
 
 @cli.command()
 @click.option("--refresh", "-r", is_flag=True, help="Refresh the cached list")
-def list(refresh):
+@click.option("--lowercase", "-l", is_flag=True, help="Print table names as lowercase")
+def list(refresh, lowercase):
     """List DataBC layers available via WFS"""
     # This works too, but is much slower:
     # ogrinfo WFS:http://openmaps.gov.bc.ca/geo/ows?VERSION=1.1.0
     for table in bcdata.list_tables(refresh):
-        click.echo(table)
+        click.echo(table.lower() if lowercase else table)
 
 
 @cli.command()
@@ -123,9 +125,22 @@ def list(refresh):
     flag_value="description",
     help="Print the description of the dateset.",
 )
+@click.option(
+    "--primary-key",
+    "meta_member",
+    flag_value="primary_key",
+    help="Print the primary key column of the dataset (empty if it has none).",
+)
+@click.option(
+    "--lowercase",
+    "-l",
+    is_flag=True,
+    help="Print the table name, primary key and column names as lowercase "
+    "(as bcdata parquet and cat/dump --lowercase write them)",
+)
 @verbose_opt
 @quiet_opt
-def info(dataset, indent, meta_member, verbose, quiet):
+def info(dataset, indent, meta_member, lowercase, verbose, quiet):
     """Print basic metadata about a DataBC WFS layer as JSON.
 
     Optionally print a single metadata item as a string.
@@ -133,11 +148,20 @@ def info(dataset, indent, meta_member, verbose, quiet):
     verbosity = verbose - quiet
     configure_logging(verbosity)
     dataset = bcdata.validate_name(dataset)
-    info = bcdata.get_table_definition(dataset)
+    # a copy: the definition may be shared (eg cached by a caller), and is changed here
+    info = copy.deepcopy(bcdata.get_table_definition(dataset))
     info["name"] = dataset
     info["count"] = bcdata.get_count(dataset)
+    if lowercase:
+        info["name"] = info["name"].lower()
+        if info["primary_key"]:
+            info["primary_key"] = info["primary_key"].lower()
+        for column in info["schema"]:
+            column["column_name"] = column["column_name"].lower()
     if meta_member:
-        click.echo(info[meta_member])
+        value = info[meta_member]
+        # an empty line, not "None", for an item that has no value (eg no primary key)
+        click.echo("" if value is None else value)
     else:
         click.echo(json.dumps(info, indent=indent))
 
