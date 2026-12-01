@@ -356,22 +356,25 @@ Dump to Parquet on S3:
     $ bcdata dump bc-airports | \
         ogr2ogr -f Parquet /vsis3/$BUCKET/airports.parquet /vsistdin/
 
-Load data to postgres with `ogr2ogr` (`bc2pg` is [deprecated](https://github.com/bcgov/bcdata_py/issues/270)) and run a spatial query:
+Load data to postgres (`bc2pg` is [deprecated](https://github.com/bcgov/bcdata_py/issues/270)):
+write a GeoParquet file with `bcdata parquet`, load it with `ogr2ogr`, and run a spatial query:
 
     $ export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgis
 
     $ psql $DATABASE_URL -c "CREATE SCHEMA IF NOT EXISTS whse_imagery_and_base_maps;
         CREATE SCHEMA IF NOT EXISTS whse_legal_admin_boundaries"
 
-    $ bcdata cat bc-airports --lowercase | \
-        ogr2ogr -f PostgreSQL PG:$DATABASE_URL GeoJSONSeq:/vsistdin/ \
-          -nln whse_imagery_and_base_maps.gsr_airports_svw \
-          -a_srs EPSG:3005 -lco GEOMETRY_NAME=geom -nlt PROMOTE_TO_MULTI
+    $ bcdata parquet bc-airports -o airports.parquet
 
-    $ bcdata cat WHSE_LEGAL_ADMIN_BOUNDARIES.ABMS_MUNICIPALITIES_SP --lowercase | \
-        ogr2ogr -f PostgreSQL PG:$DATABASE_URL GeoJSONSeq:/vsistdin/ \
-          -nln whse_legal_admin_boundaries.abms_municipalities_sp \
-          -a_srs EPSG:3005 -lco GEOMETRY_NAME=geom -nlt PROMOTE_TO_MULTI
+    $ ogr2ogr -f PostgreSQL PG:$DATABASE_URL airports.parquet \
+        -nln whse_imagery_and_base_maps.gsr_airports_svw \
+        -lco GEOMETRY_NAME=geom
+
+    $ bcdata parquet WHSE_LEGAL_ADMIN_BOUNDARIES.ABMS_MUNICIPALITIES_SP -o municipalities.parquet
+
+    $ ogr2ogr -f PostgreSQL PG:$DATABASE_URL municipalities.parquet \
+        -nln whse_legal_admin_boundaries.abms_municipalities_sp \
+        -lco GEOMETRY_NAME=geom -nlt PROMOTE_TO_MULTI
 
     $ psql $DATABASE_URL -c \
       "SELECT airport_name
@@ -382,14 +385,26 @@ Load data to postgres with `ogr2ogr` (`bc2pg` is [deprecated](https://github.com
                                airport_name
     ------------------------------------------------------------------
      Victoria Harbour (Camel Point) Heliport
-     Victoria Inner Harbour Airport (Victoria Harbour Water Airport)
+     Victoria Inner Harbour Airport (Victoria Harbour Water Airport)
      Victoria Harbour (Shoal Point) Heliport
     (3 rows)
 
+Notes:
+
+- This needs GDAL with the Parquet driver, to read GeoParquet 2.0 (tested with GDAL 3.13;
+  check with `ogrinfo --formats | grep Parquet`).
+- The CRS (EPSG:3005) and column types (eg dates, integers) are read from the file.
+- Where a table has an integer primary key (in bcdata's table metadata), the file names
+  it as the feature id, and `ogr2ogr` makes it the table's primary key.
+- For tables that mix single and multipart geometries (eg the municipalities, `Polygon`
+  and `MultiPolygon`), add `-nlt PROMOTE_TO_MULTI`.
+- `bcdata parquet` checks the download before writing: if features are missed or
+  repeated, it fails without writing a file.
+
 Tables in the [GeoParquet mirror](replicate/README.md) can be loaded straight from it,
 without querying DataBC: `ogr2ogr` reads the file over https. The mirror's
-[manifest](https://nrs.objectstore.gov.bc.ca/pksfbm/bcdata/manifest.json) lists its tables
-and when each was last checked.
+[manifest](https://nrs.objectstore.gov.bc.ca/pksfbm/bcdata/manifest.json) lists its tables,
+their geometry types, and when each was last checked.
 
     $ MIRROR=https://nrs.objectstore.gov.bc.ca/pksfbm/bcdata
 
@@ -400,12 +415,8 @@ and when each was last checked.
         -nln whse_fish.pscis_assessment_svw \
         -lco GEOMETRY_NAME=geom
 
-The mirror files are GeoParquet 2.0, so this needs GDAL with the Parquet driver (tested
-with GDAL 3.13; check with `ogrinfo --formats | grep Parquet`). The CRS (EPSG:3005) is
-read from the file. For tables that mix single and multipart geometries (the manifest's
-`geometry_types`, eg `["MultiPolygon", "Polygon"]`), add `-nlt PROMOTE_TO_MULTI`. Where a table has an integer primary key, the file names it as the
-feature id, and `ogr2ogr` makes it the table's primary key (files replicated before
-this was added get an `ogc_fid` key instead, until their data next changes).
+The notes above apply. Mirror files replicated before primary keys were recorded as the
+feature id get an `ogc_fid` key instead, until their data next changes.
 
 ## Projections / CRS
 
