@@ -455,9 +455,7 @@ their geometry types, and when each was last checked.
         -nln whse_fish.pscis_assessment_svw \
         -lco GEOMETRY_NAME=geom
 
-The notes above apply. Mirror files replicated before the primary key and comments were
-recorded for GDAL get an `ogc_fid` key and no comments instead, until their data next
-changes.
+The notes above apply.
 
 ## Projections / CRS
 
