@@ -49,6 +49,44 @@ standard environment variables, eg `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` 
 
 Exit codes (replication): `0` every due table was checked, `1` one or more tables failed.
 
+### Public access (S3)
+
+The script uploads without ACLs, so the files are only as public as the bucket allows.
+It sets each file's `Content-Type` (`application/json` or `application/vnd.apache.parquet`)
+so that browsers display the JSON files instead of downloading them.
+To publish the mirror, add a bucket policy that grants anonymous read on the
+destination prefix only. The rest of the bucket stays private. For a destination
+`s3://<bucket>/<prefix>`, save this as `policy.json`:
+
+```json
+{"Version": "2012-10-17",
+ "Statement": [{
+   "Sid": "PublicReadMirror",
+   "Effect": "Allow",
+   "Principal": "*",
+   "Action": "s3:GetObject",
+   "Resource": "arn:aws:s3:::<bucket>/<prefix>/*"
+ }]}
+```
+
+Then apply it:
+
+    aws s3api get-bucket-policy --bucket <bucket>   # check for an existing policy first
+    aws s3api put-bucket-policy --bucket <bucket> --policy file://policy.json
+
+- `put-bucket-policy` replaces the whole policy. If the bucket already has one, add
+  the statement to its `Statement` list instead.
+- This allows reading files but not listing the bucket. `manifest.json` is the index of
+  the mirror, so listing isn't needed. To allow listing anyway, add an `s3:ListBucket`
+  statement on `arn:aws:s3:::<bucket>` with a condition
+  `{"StringLike": {"s3:prefix": "<prefix>/*"}}`.
+- Check anonymously (no credentials): `curl -sI <endpoint>/<bucket>/<prefix>/manifest.json`
+  should return `200`.
+- Trial runs under the public prefix are public too. Use a separate prefix for them.
+- Dell ECS (eg the NRS objectstore) rejects the checksum headers that AWS CLI 2.23+
+  sends. Use an older CLI for `put-bucket-policy`:
+  `uvx --from 'awscli<1.37' aws s3api put-bucket-policy ...`.
+
 ## Configuration
 
 Each table in `replication.toml` has a `schedule` (`daily`, `weekly`, `monthly` or

@@ -78,6 +78,10 @@ DEST_ENV = "BCDATA_REPLICATION_DEST"
 # the mirror's index of tables, also the script's state (last check of each table)
 MANIFEST = "manifest.json"
 MANIFEST_VERSION = 1
+
+# Content-Type of uploaded files, by extension (object stores default to
+# application/octet-stream, which browsers download rather than display)
+CONTENT_TYPES = {".json": "application/json", ".parquet": "application/vnd.apache.parquet"}
 # order of a table's fields in the manifest: what it is, its mirror file, then its
 # replication status
 MANIFEST_FIELDS = (
@@ -355,10 +359,19 @@ class Destination:
         with open(local_path, "wb") as f:
             f.writelines(result)
 
+    def put(self, data, *parts):
+        """Write data (bytes or a local Path) with its Content-Type, returning
+        obstore's put result (with its e_tag). Multipart for files over 5 MB"""
+        key = self.key(*parts)
+        content_type = CONTENT_TYPES.get(Path(key).suffix)
+        # a local folder has no attributes (LocalStore refuses them)
+        if content_type is None or isinstance(self.store, LocalStore):
+            return obstore.put(self.store, key, data)
+        return obstore.put(self.store, key, data, attributes={"Content-Type": content_type})
+
     def upload(self, local_path, *parts):
         """Upload a local file, returning obstore's put result (with its e_tag)"""
-        # multipart for files over 5 MB
-        return obstore.put(self.store, self.key(*parts), Path(local_path))
+        return self.put(Path(local_path), *parts)
 
     def read_bytes(self, *parts):
         return bytes(obstore.get(self.store, self.key(*parts)).bytes())
@@ -371,7 +384,7 @@ class Destination:
 
     def write_json(self, data, *parts, sort_keys=True):
         text = json.dumps(data, indent=2, sort_keys=sort_keys) + "\n"
-        obstore.put(self.store, self.key(*parts), text.encode("utf-8"))
+        self.put(text.encode("utf-8"), *parts)
 
 
 def read_bcdata_metadata(source):

@@ -673,6 +673,21 @@ def test_write_problems_report(tmp_path):
 # ---- manifest ----
 
 
+def test_content_types(download):
+    # a local folder has no content types; an object store gets them
+    dest = replicate.Destination("memory://mirror", store=obstore.store.MemoryStore())
+    download.data = {TABLE: gdf([1, 2, 3], ["a", "b", "c"])}
+    run(dest, download, tables=[TABLE])
+    for path, content_type in [
+        ("manifest.json", "application/json"),
+        (f"{TABLE}/changes.json", "application/json"),
+        (f"{TABLE}/changes.parquet", "application/vnd.apache.parquet"),
+        (f"{TABLE}/{TABLE}.parquet", "application/vnd.apache.parquet"),
+    ]:
+        attributes = obstore.get(dest.store, path).attributes
+        assert attributes["Content-Type"] == content_type, path
+
+
 def test_manifest(dest, download):
     download.data = {TABLE: gdf([1, 2, 3], ["a", "b", "c"]), HASHED: gdf([1], ["a"])}
     run(dest, download)
