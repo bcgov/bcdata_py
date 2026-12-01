@@ -296,6 +296,66 @@ are fit_changedetector hashes of `hash_columns`. If a table is rekeyed between a
 primary key and a generated key, the key columns of every row are converted to strings;
 each row's `key_column` says what its keys are.
 
+#### Example: finding changed records
+
+With DuckDB, in the table's folder (a URL works in place of each file name). The counts of
+each change:
+
+```sql
+SELECT _commit_timestamp, kind, inserted, deleted, updated
+FROM 'changes.parquet'
+ORDER BY _commit_timestamp;
+```
+
+Every changed key, one row each:
+
+```sql
+SELECT _commit_timestamp, 'inserted' AS change, unnest(inserted_keys) AS id FROM 'changes.parquet'
+UNION ALL
+SELECT _commit_timestamp, 'deleted', unnest(deleted_keys) FROM 'changes.parquet'
+UNION ALL
+SELECT _commit_timestamp, 'updated', unnest(updated_keys) FROM 'changes.parquet'
+ORDER BY _commit_timestamp, change, id;
+```
+
+Records deleted since a date. `_commit_timestamp` is in UTC, so give the date with its time
+zone (DuckDB reads a plain date string in your local time zone):
+
+```sql
+SELECT unnest(deleted_keys) AS stream_crossing_id
+FROM 'changes.parquet'
+WHERE _commit_timestamp >= TIMESTAMPTZ '2026-12-01 00:00:00+00';
+```
+
+The current version of records updated since then, from the mirror file:
+
+```sql
+SELECT *
+FROM 'whse_fish.pscis_assessment_svw.parquet'
+WHERE stream_crossing_id IN (
+    SELECT unnest(updated_keys)
+    FROM 'changes.parquet'
+    WHERE _commit_timestamp >= TIMESTAMPTZ '2026-12-01 00:00:00+00'
+);
+```
+
+Deleted records aren't in the current mirror file. Their previous rows are only kept in
+change records files (`keep_change_records`). For a table with a generated key
+(`key_column` is `_bcdata_hash_key`), the keys are hashes that aren't stored in the mirror
+file, so they can be counted and compared between changes but not looked up there. Before
+comparing keys across changes, check `rekeyed`: keys logged before a rekey don't refer to
+the same records as keys logged after it.
+
+With pyarrow, the keys of the most recent change:
+
+```python
+import pyarrow.parquet as pq
+
+log = pq.read_table("changes.parquet").to_pylist()
+last = log[-1]
+print(last["_commit_timestamp"], last["inserted_keys"], last["deleted_keys"], last["updated_keys"])
+```
+
 ### `changes.json`
 
 The change log without the key list columns, as readable JSON, rebuilt from
