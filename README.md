@@ -423,6 +423,17 @@ Notes:
 - `bcdata parquet` checks the download before writing: if features are missed or
   repeated, it fails without writing a file.
 
+Data can also be streamed to postgres with `bcdata cat`, with no file written. GeoJSON
+carries no CRS or primary key, so set the CRS with `-a_srs`, and for an integer primary
+key pass it as the FID column. The download is not checked.
+
+    $ TABLE=whse_fish.pscis_remediation_svw
+
+    $ bcdata cat $TABLE --lowercase | \
+        ogr2ogr -f PostgreSQL PG:$DATABASE_URL GeoJSONSeq:/vsistdin/ \
+          -nln $TABLE -a_srs EPSG:3005 -lco GEOMETRY_NAME=geom \
+          -lco FID=$(bcdata info $TABLE --primary-key --lowercase)
+
 Tables in the [GeoParquet mirror](replicate/README.md) can be loaded straight from it,
 without querying DataBC: `ogr2ogr` reads the file over https. The mirror's
 [manifest](https://nrs.objectstore.gov.bc.ca/pksfbm/bcdata/manifest.json) lists its tables,
