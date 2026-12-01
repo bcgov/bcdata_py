@@ -257,7 +257,7 @@ Usage: bcdata parquet [OPTIONS] DATASET
 
   Features are spatially sorted (Hilbert curve) and geometries are stored in
   BC Albers using the native Parquet GEOMETRY type, with GeoParquet metadata.
-  Column names are written as lowercase.
+  Column names are written as lowercase. Files are zstd compressed (level 15).
 
   The download is checked before writing: if the number of features received
   differs from the WFS count, or the primary key has duplicates, nothing is

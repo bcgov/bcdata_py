@@ -72,6 +72,10 @@ HILBERT_LEVEL = 16
 NULL_HILBERT = 2 ** (2 * HILBERT_LEVEL)  # sorts null/empty geometries last
 
 GEOPARQUET_VERSION = "2.0.0"
+# zstd level used unless another is given. Arrow defaults to level 1; the GeoParquet
+# distribution best practices recommend 15 or higher, and gains above 15 are small
+# https://github.com/opengeospatial/geoparquet/blob/main/format-specs/distributing-geoparquet.md
+ZSTD_LEVEL = 15
 SRID = 3005
 
 # shapely type id -> GeoParquet geometry_types name
@@ -212,6 +216,49 @@ def _geo_metadata(pyproj_crs_json, geometry_types, bbox):
     }
 
 
+def _compression_level(compression, compression_level):
+    """The compression level to write with: ZSTD_LEVEL for zstd unless one is given
+    (other codecs keep their own default, and some, eg snappy, take no level)"""
+    if compression_level is None and str(compression).lower() == "zstd":
+        return ZSTD_LEVEL
+    return compression_level
+
+
+def _write_geodataframe(gdf, path, compression="zstd", compression_level=None):
+    """Write a GeoDataFrame to a GeoParquet 2.0 file, with the geometry encoded as
+    to_parquet encodes it: the native Parquet GEOMETRY type (CRS as PROJJSON) plus
+    "geo" metadata. Rows are written in their current order, in one row group. For
+    small derived files, eg the change records files written by replicate/replicate.py
+    (geopandas' to_parquet writes GeoParquet 1.1, without the native type)"""
+    name = gdf.geometry.name
+    if gdf.crs is None:
+        raise ValueError("GeoDataFrame has no CRS")
+    geoms = np.asarray(gdf.geometry, dtype=object)
+    present = ~(shapely.is_missing(geoms) | shapely.is_empty(geoms))
+    geometry_types, bbox = _geometry_summary(geoms, present)
+    crs_json = gdf.crs.to_json_dict()
+    geom_type = ga.wkb().with_crs(json.dumps(crs_json))
+    wkb = pa.array(shapely.to_wkb(geoms).tolist(), type=pa.binary())
+    # dropping the geometry column leaves a plain pandas DataFrame
+    attributes = pa.Table.from_pandas(gdf.drop(columns=name), preserve_index=False)
+    geo = _geo_metadata(crs_json, geometry_types, None if bbox is None else bbox.tolist())
+    geo["primary_column"] = name
+    geo["columns"] = {name: geo["columns"][GEOMETRY_COLUMN]}
+    table = attributes.add_column(
+        list(gdf.columns).index(name),
+        pa.field(name, geom_type),
+        pa.ExtensionArray.from_storage(geom_type, wkb),
+    )
+    # drop pandas' schema metadata, keep only the geo key
+    table = table.replace_schema_metadata({"geo": json.dumps(geo)})
+    pq.write_table(
+        table,
+        path,
+        compression=compression,
+        compression_level=_compression_level(compression, compression_level),
+    )
+
+
 def _check_download(con, staging_path, table, n_features, n_expected, primary_key):
     """Fail if features are missing or duplicated
 
@@ -301,7 +348,8 @@ def to_parquet(
             BCWFS.get_sortkey). Requests are always sorted, even when the download
             fits in one request, so features arrive in the same order every time.
         row_group_size: maximum rows per parquet row group
-        compression, compression_level: parquet compression
+        compression, compression_level: parquet compression. The level defaults to
+            ZSTD_LEVEL (15) for zstd, and to the codec's own default otherwise
         check: fail with DownloadCheckError if the number of features received
             differs from the count reported by WFS, or the primary key (when
             known) has duplicates - either indicates features were missed or
@@ -311,6 +359,7 @@ def to_parquet(
     """
     if row_group_size < 1:
         raise ValueError(f"row_group_size must be at least 1, got {row_group_size}")
+    compression_level = _compression_level(compression, compression_level)
 
     WFS = BCWFS()
     table = WFS.validate_name(dataset)

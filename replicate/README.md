@@ -201,7 +201,8 @@ A folder per table, plus a manifest:
     <dest>/<table>/changes/<timestamp>.parquet      optional: changed records (keep_change_records only)
 
 `<table>` is the lowercase table name, eg `whse_fish.pscis_assessment_svw`. `<timestamp>`
-is the run's start time, `YYYYMMDDTHHMMSSZ` (UTC).
+is the run's start time, `YYYYMMDDTHHMMSSZ` (UTC). Every parquet file is zstd compressed
+(level 15).
 
 Every table has the first three files. The `changes/` folder is optional: it exists only for
 tables with `keep_change_records = true` in `replication.toml` (default false), and only
@@ -239,7 +240,9 @@ installed. Otherwise, download the file first.
 
 The file written by `bcdata.to_parquet`, unmodified: GeoParquet, lowercase column names,
 geometry in `geometry`, in EPSG:3005 (BC Albers). Keys generated from `hash_columns` are not
-added to it.
+added to it. Rows are sorted along a Hilbert curve, in row groups of up to 50,000 rows,
+zstd compressed (level 15), following the
+[GeoParquet distribution best practices](https://github.com/opengeospatial/geoparquet/blob/main/format-specs/distributing-geoparquet.md).
 
 The file footer has a `bcdata` metadata key, a JSON object describing the download. It is
 added after the rows are written, so read it from the file metadata, not the schema:
@@ -468,3 +471,5 @@ Rows are ordered by change type, then key, with each update's preimage before it
 postimage. Columns are the current file's, then any found only in the previous file.
 Columns whose type changed in a way that can't be compared are written as strings, so
 both files' rows fit one schema. Generated keys are included as `_bcdata_hash_key`.
+The file is GeoParquet 2.0 with the native geometry type, like the mirror files, but is not
+spatially sorted and is written as a single row group.

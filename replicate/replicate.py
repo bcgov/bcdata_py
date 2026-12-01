@@ -61,7 +61,7 @@ import pyarrow
 import pyarrow.parquet as pq
 
 import bcdata
-from bcdata.parquet import DownloadCheckError
+from bcdata.parquet import ZSTD_LEVEL, DownloadCheckError, _write_geodataframe
 
 try:
     import obstore
@@ -76,6 +76,10 @@ CONFIG_PATH = Path(__file__).resolve().parent / "replication.toml"
 DEST_ENV = "BCDATA_REPLICATION_DEST"
 
 # the mirror's index of tables, also the script's state (last check of each table)
+# the change log and change records files are compressed as bcdata.to_parquet
+# compresses the mirror files
+PARQUET_COMPRESSION = {"compression": "zstd", "compression_level": ZSTD_LEVEL}
+
 MANIFEST = "manifest.json"
 MANIFEST_VERSION = 1
 
@@ -821,7 +825,7 @@ def append_change_log(change_log, row, schema, local_path):
                 [_keys_as_strings(change_log), _keys_as_strings(log_table)],
                 promote_options="permissive",
             )
-    pq.write_table(log_table, local_path)
+    pq.write_table(log_table, local_path, **PARQUET_COMPRESSION)
     return log_table
 
 
@@ -950,7 +954,8 @@ def replicate_table(dest, table, fields, now, download=None, table_metadata=None
             row["records_file"] = f"changes/{timestamp}.parquet"
             records_parts = (table, "changes", f"{timestamp}.parquet")
             records_local = os.path.join(tmpdir, "records.parquet")
-            changes.to_parquet(records_local, index=False)
+            # GeoParquet 2.0, like the mirror files
+            _write_geodataframe(changes, records_local, **PARQUET_COMPRESSION)
         log_local = os.path.join(tmpdir, "change_log.parquet")
         schema = change_log_schema(key_type(new_path, keys))
         log_table = append_change_log(change_log, row, schema, log_local)
