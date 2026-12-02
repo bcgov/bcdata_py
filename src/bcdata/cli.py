@@ -218,14 +218,14 @@ def dump(
     """Write DataBC features to stdout as GeoJSON feature collection.
 
     \b
-      $ bcdata dump bc-airports
-      $ bcdata dump bc-airports --query "AIRPORT_NAME='Victoria Harbour (Shoal Point) Heliport'"
-      $ bcdata dump bc-airports --bounds xmin ymin xmax ymax
+      $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw
+      $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw --query "AIRPORT_NAME='Victoria Harbour (Shoal Point) Heliport'"
+      $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw --bounds xmin ymin xmax ymax
 
     It can also be combined to read bounds of a feature dataset using Fiona:
 
     \b
-      $ bcdata dump bc-airports --bounds $(fio info aoi.shp --bounds)
+      $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw --bounds $(fio info aoi.shp --bounds)
 
     """
     verbosity = verbose - quiet
@@ -400,8 +400,8 @@ def parquet(
     """Write DataBC features to a GeoParquet 2.0 file.
 
     \b
-      $ bcdata parquet bc-airports
-      $ bcdata parquet bc-airports -o s3://my-bucket/airports.parquet
+      $ bcdata parquet whse_imagery_and_base_maps.gsr_airports_svw
+      $ bcdata parquet whse_imagery_and_base_maps.gsr_airports_svw -o s3://my-bucket/airports.parquet
 
     Features are spatially sorted (Hilbert curve) and geometries are stored in
     BC Albers using the native Parquet GEOMETRY type, with GeoParquet metadata.

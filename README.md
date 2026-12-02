@@ -39,14 +39,11 @@ The cache will automatically refresh after 30 days - force a cache refresh by de
 
 ## Usage
 
-Typical usage will involve a manual search of the [DataBC Catalogue](https://catalogue.data.gov.bc.ca/dataset?download_audience=Public) to find a table of interest. Once a dataset of interest is found, note the key with which to retrieve it. This can be either the `id`/`package name` (the last portion of the url) or the `Object Name` (Under `Object Description`).
-
-For example, for [BC Airports]( https://catalogue.data.gov.bc.ca/dataset/bc-airports), either of these keys will work:
-
-- id/package name: `bc-airports`
-- object name: `WHSE_IMAGERY_AND_BASE_MAPS.GSR_AIRPORTS_SVW`
-
-Note that some packages [may have more than one table](https://catalogue.data.gov.bc.ca/dataset/forest-development-units) - if you request a package like this, `bcdata` will prompt you with a list of valid object/table names to use instead of the package name.
+Tables are requested by name, in the form `schema.table`: the `Object Name` shown in the
+[DataBC Catalogue](https://catalogue.data.gov.bc.ca/dataset?download_audience=Public) (under
+`Object Description`), or listed by `bcdata list`. For example, for
+[BC Airports](https://catalogue.data.gov.bc.ca/dataset/bc-airports) the table is
+`whse_imagery_and_base_maps.gsr_airports_svw`. Names can be given in upper or lower case.
 
 
 ### Python module
@@ -56,7 +53,7 @@ import bcdata
 
 # get a feature as geojson
 geojson = bcdata.get_data(
-    'bc-airports',
+    'whse_imagery_and_base_maps.gsr_airports_svw',
     query="AIRPORT_NAME='Terrace (Northwest Regional) Airport'"
 )
 geojson
@@ -66,7 +63,7 @@ geojson
 # table schema, as for GeoParquet output: integers are pandas' nullable Int64 (they
 # stay integers when there are nulls) and dates are datetime.date values
 gdf = bcdata.get_data(
-    'bc-airports',
+    'whse_imagery_and_base_maps.gsr_airports_svw',
     query="AIRPORT_NAME='Terrace (Northwest Regional) Airport'",
     as_gdf=True
 )
@@ -173,13 +170,13 @@ Usage: bcdata dump [OPTIONS] DATASET
 
   Write DataBC features to stdout as GeoJSON feature collection.
 
-    $ bcdata dump bc-airports
-    $ bcdata dump bc-airports --query "AIRPORT_NAME='Victoria Harbour (Shoal Point) Heliport'"
-    $ bcdata dump bc-airports --bounds xmin ymin xmax ymax
+    $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw
+    $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw --query "AIRPORT_NAME='Victoria Harbour (Shoal Point) Heliport'"
+    $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw --bounds xmin ymin xmax ymax
 
   It can also be combined to read bounds of a feature dataset using Fiona:
 
-    $ bcdata dump bc-airports --bounds $(fio info aoi.shp --bounds)
+    $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw --bounds $(fio info aoi.shp --bounds)
 
 Options:
   --query TEXT                    A valid CQL or ECQL query
@@ -250,8 +247,8 @@ Usage: bcdata parquet [OPTIONS] DATASET
 
   Write DataBC features to a GeoParquet 2.0 file.
 
-    $ bcdata parquet bc-airports
-    $ bcdata parquet bc-airports -o s3://my-bucket/airports.parquet
+    $ bcdata parquet whse_imagery_and_base_maps.gsr_airports_svw
+    $ bcdata parquet whse_imagery_and_base_maps.gsr_airports_svw -o s3://my-bucket/airports.parquet
 
   Features are spatially sorted (Hilbert curve) and geometries are stored in
   BC Albers using the native Parquet GEOMETRY type, with GeoParquet metadata.
@@ -291,9 +288,9 @@ Search the data listing for airports:
     $ bcdata list | grep AIRPORTS
     WHSE_IMAGERY_AND_BASE_MAPS.GSR_AIRPORTS_SVW
 
-Describe a dataset. Note that if we know the id of a dataset, we can use that rather than the object name:
+Describe a table:
 
-    $ bcdata info bc-airports --indent 2
+    $ bcdata info whse_imagery_and_base_maps.gsr_airports_svw --indent 2
     {
       "description": "BC Airports identifies locations where aircraft may take-off and land. ...",
       "comments": "GSR_AIRPORTS_SVW is a spatially enabled layer comprising AIRPORTS ...",
@@ -321,9 +318,9 @@ Describe a dataset. Note that if we know the id of a dataset, we can use that ra
       "count": 451
     }
 
-The JSON output can be manipulated with [jq](https://jqlang.org/). For example, to list the columns of the dataset:
+The JSON output can be manipulated with [jq](https://jqlang.org/). For example, to list the columns of the table:
 
-    $ bcdata info bc-airports | jq -r '.schema[].column_name'
+    $ bcdata info whse_imagery_and_base_maps.gsr_airports_svw | jq -r '.schema[].column_name'
     CUSTODIAN_ORG_DESCRIPTION
     BUSINESS_CATEGORY_CLASS
     BUSINESS_CATEGORY_DESCRIPTION
@@ -332,12 +329,12 @@ The JSON output can be manipulated with [jq](https://jqlang.org/). For example, 
 
 Dump data as supplied by server (BC Albers):
 
-    $ bcdata dump bc-airports > bc-airports.geojson
+    $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw > airports.geojson
 
 Dump data to geojson that conforms to [RFC7946](https://tools.ietf.org/html/rfc7946#section-4):
 
-    $ bcdata dump bc-airports | \
-        ogr2ogr -f GeoJSON -lco RFC7946=YES /vsistdout/ /vsistdin/ > bc-airports-4326.geojson
+    $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw | \
+        ogr2ogr -f GeoJSON -lco RFC7946=YES /vsistdout/ /vsistdin/ > airports-4326.geojson
 
 Load data to PostgreSQL with `ogr2ogr`, from files written by `bcdata parquet`, a
 `bcdata cat` stream, or the [GeoParquet mirror](replicate/README.md): see

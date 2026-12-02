@@ -11,7 +11,7 @@ Write a GeoParquet file with `bcdata parquet`, load it with `ogr2ogr`, and run a
     $ psql $DATABASE_URL -c "CREATE SCHEMA IF NOT EXISTS whse_imagery_and_base_maps;
         CREATE SCHEMA IF NOT EXISTS whse_legal_admin_boundaries"
 
-    $ bcdata parquet bc-airports -o airports.parquet
+    $ bcdata parquet whse_imagery_and_base_maps.gsr_airports_svw -o airports.parquet
 
     $ ogr2ogr --config OGR2OGR_USE_ARROW_API NO \
         -f PostgreSQL PG:$DATABASE_URL airports.parquet \
