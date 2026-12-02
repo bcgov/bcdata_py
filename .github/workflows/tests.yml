@@ -62,10 +62,12 @@ jobs:
         with:
           fetch-depth: 0  # setuptools_scm needs full history/tags to derive the version
 
+      # one Python version only, to limit requests to DataBC: the oldest supported
+      # (requires-python), as development runs on the newest
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.0
         with:
-          python-version: '3.13'
+          python-version: '3.11'
 
       # the replicate group (fit_changedetector, obstore) is needed by
       # tests/test_replicate.py, which is skipped without it
