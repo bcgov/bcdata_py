@@ -388,6 +388,14 @@ def test_large_integers_tracked():
     assert columns.large_integers == {"BIG"}
     assert "big" not in columns.integer_columns()
 
+    # above 2**53 (positive or negative), pyarrow can't convert to float64 exactly: the
+    # values are rounded rather than failing the download
+    columns = Columns({"properties": {"BIG": "decimal"}})
+    big = columns.arrays([{"BIG": 2**53 + 1}, {"BIG": -(2**53 + 1)}, {"BIG": 7}, {"BIG": None}])[0]
+    assert big.to_pylist() == [float(2**53 + 1), float(-(2**53 + 1)), 7.0, None]
+    assert columns.large_integers == {"BIG"}
+    assert "big" not in columns.integer_columns()
+
 
 def test_compression_level():
     from bcdata.parquet import ZSTD_LEVEL, _compression_level
