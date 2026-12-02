@@ -1,5 +1,8 @@
 name: Tests
 
+# replicate/replication.toml is not in the paths: changes to it are checked by
+# validate-tables.yml (replicate.py --validate loads it with the same checks as
+# test_bundled_config_is_valid, plus the live WFS)
 on:
   workflow_dispatch:
   push:
@@ -11,7 +14,6 @@ on:
       - 'src/bcdata/**'
       - 'tests/**'
       - 'replicate/replicate.py'
-      - 'replicate/replication.toml'
   pull_request:
     branches: [ main ]
     paths:
@@ -21,7 +23,6 @@ on:
       - 'src/bcdata/**'
       - 'tests/**'
       - 'replicate/replicate.py'
-      - 'replicate/replication.toml'
 
 permissions:
   contents: read
