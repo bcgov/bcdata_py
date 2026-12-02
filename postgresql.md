@@ -120,7 +120,8 @@ no data: its integer columns, including any integer primary key, become `FLOAT8`
 geometry is a generic `GEOMETRY`.)
 
 For a table in the [GeoParquet mirror](replicate/README.md), read the mirror file instead
-of downloading the table:
+of downloading the table. GDAL fetches only the parts of the file that describe it (eg about
+90 KB of the 1.8 MB national parks file):
 
     $ ogr2ogr --config OGR2OGR_USE_ARROW_API NO \
         -f PGDump pscis_assessment_svw.sql \
