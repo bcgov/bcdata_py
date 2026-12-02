@@ -14,8 +14,14 @@
 		git tag -a v<version> -m v<version>
 		git push origin v<version>
 
-Pushing the tag publishes the release to PyPI and creates the GitHub release (with notes
-generated from the merged pull requests) via `.github/workflows/release.yml`.
+Pushing the tag runs `.github/workflows/release.yml`, which builds the package, publishes it
+to PyPI and creates the GitHub release (with notes generated from the merged pull requests,
+grouped by label - see `.github/release.yml`).
+
+- approve the publish: the `pypi` environment requires a reviewer's approval and has a
+  15 minute wait timer, so the "Publish to PyPI" job waits until both are done. Approve it
+  from the workflow run in the Actions tab (Review deployments), or cancel the run there to
+  stop the release
 
 - once the workflow has finished, optionally add a summary above the generated notes:
 
