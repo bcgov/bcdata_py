@@ -157,3 +157,25 @@ def test_get_table_definition_no_schema_single_package(monkeypatch):
 def test_get_table_definition_no_results(monkeypatch):
     _mock_search(monkeypatch, [])
     assert bcdc.get_table_definition(AIRPORTS_TABLE)["catalogue"] is None
+
+
+def test_optional_lookup_has_short_budget(monkeypatch):
+    # to_parquet's lookup (it can do without the catalogue metadata) is retried for
+    # about a minute, not the up to 10 minutes of the full retry policy
+    assert bcdc.OPTIONAL_LOOKUP_RETRY_POLICY["timeout"] <= 60
+    assert bcdc.OPTIONAL_LOOKUP_RETRY_POLICY["attempts"] < bcdata.wfs.RETRY_POLICY["attempts"]
+    # and it uses that budget, not the full one
+    used = []
+    monkeypatch.setattr(bcdata, "list_tables", lambda: [AIRPORTS_TABLE])
+    monkeypatch.setattr(bcdc, "_optional_table_definition", lambda t: used.append(t) or _empty())
+    monkeypatch.setattr(bcdc, "_table_definition", lambda t: pytest.fail("full budget used"))
+    assert bcdc._optional_table_definition_lookup(AIRPORTS_TABLE)["catalogue"] is None
+    assert used == [AIRPORTS_TABLE]
+
+
+def _empty():
+    class Response:
+        def json(self):
+            return {"result": {"results": []}}
+
+    return Response()
