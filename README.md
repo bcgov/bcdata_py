@@ -338,6 +338,21 @@ Load data to PostgreSQL with `ogr2ogr`, from files written by `bcdata parquet`, 
 All data are as supplied from the server by default: BC Albers / `EPSG:3005`. 
 Use some other tool to reproject the data as required.
 
+## License
+
+Licenses vary by table: most are the
+[Open Government Licence - British Columbia](https://www2.gov.bc.ca/gov/content?id=A519A56BC2BF44E4A008B33FCF527F61),
+but not all (eg `whse_fish.pscis_remediation_svw` is "Access Only"). Check the license of
+any table you use. `bcdata info` includes it, from the table's BC Data Catalogue record:
+
+    $ bcdata info whse_imagery_and_base_maps.gsr_airports_svw | jq '.catalogue.license'
+    {
+      "title": "Open Government Licence - British Columbia",
+      "url": "https://www2.gov.bc.ca/gov/content?id=A519A56BC2BF44E4A008B33FCF527F61"
+    }
+
+Files written by `bcdata parquet` record it too, in their `bcdata` metadata.
+
 ## Development and testing
 
 Clone the repo:
