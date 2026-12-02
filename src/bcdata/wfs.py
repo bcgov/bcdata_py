@@ -355,11 +355,15 @@ class Columns:
             if wfs_type == "decimal":
                 if c not in self.has_values and any(v is not None for v in values):
                     self.has_values.add(c)
-                if c not in self.large_integers and any(
+                large = [
                     isinstance(v, int) and not isinstance(v, bool) and abs(v) >= 2**53
                     for v in values
-                ):
+                ]
+                if any(large):
                     self.large_integers.add(c)
+                    # pyarrow refuses to convert integers above 2**53 to float64 (they
+                    # can't be held exactly): convert them here, rounding as documented
+                    values = [float(v) if big else v for v, big in zip(values, large, strict=True)]
                 if c in self.integral and not all(
                     v is None or (isinstance(v, int) and abs(v) < 2**53) for v in values
                 ):
