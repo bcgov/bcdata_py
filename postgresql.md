@@ -97,3 +97,37 @@ their geometry types, and when each was last checked.
         -lco GEOMETRY_NAME=geom
 
 The notes above apply to this method as well.
+
+## Generate the DDL only
+
+To write the SQL that creates a table, without loading any data, use GDAL's `PGDump` driver
+with `-limit 0`. The SQL includes the primary key, the geometry column and spatial index,
+and the table and column comments:
+
+    $ bcdata parquet WHSE_LEGAL_ADMIN_BOUNDARIES.ABMS_MUNICIPALITIES_SP -o municipalities.parquet
+
+    $ ogr2ogr --config OGR2OGR_USE_ARROW_API NO \
+        -f PGDump abms_municipalities_sp.sql municipalities.parquet \
+        -nln abms_municipalities_sp -lco SCHEMA=whse_legal_admin_boundaries \
+        -lco CREATE_SCHEMA=OFF -lco DROP_TABLE=OFF \
+        -lco GEOMETRY_NAME=geom -nlt PROMOTE_TO_MULTI -limit 0
+
+The table still has to be downloaded: some column types are only known from the data.
+WFS and the BC Data Catalogue describe numeric columns only as numbers, and every geometry
+column as `GeometryCollection`, so `bcdata parquet` decides which columns are integers,
+and the geometry type, from the values it downloads. (A file written with `--count 0` has
+no data: its integer columns, including any integer primary key, become `FLOAT8`, and the
+geometry is a generic `GEOMETRY`.)
+
+For a table in the [GeoParquet mirror](replicate/README.md), read the mirror file instead
+of downloading the table:
+
+    $ ogr2ogr --config OGR2OGR_USE_ARROW_API NO \
+        -f PGDump pscis_assessment_svw.sql \
+        /vsicurl/$MIRROR/whse_fish.pscis_assessment_svw/whse_fish.pscis_assessment_svw.parquet \
+        -nln pscis_assessment_svw -lco SCHEMA=whse_fish \
+        -lco CREATE_SCHEMA=OFF -lco DROP_TABLE=OFF \
+        -lco GEOMETRY_NAME=geom -limit 0
+
+Without `-lco DROP_TABLE=OFF`, the SQL starts with `DROP TABLE IF EXISTS ... CASCADE`.
+Column comments need `--config OGR2OGR_USE_ARROW_API NO`, as when loading.
