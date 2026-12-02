@@ -7,6 +7,23 @@ from importlib.resources import files
 FIELDS = {"primary_key", "sort_key", "bcdc_object_name"}
 
 
+def key_columns(primary_key):
+    """The columns of a primary key: [] for none, one column, or a composite key's list"""
+    if not primary_key:
+        return []
+    if isinstance(primary_key, str):
+        return [primary_key]
+    return list(primary_key)
+
+
+def _check_name(table, field, value):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{table}: {field} must be a non-empty string, got {value!r}")
+    # consumers such as bc2pg compare values to lowercased names
+    if value != value.lower():
+        raise ValueError(f"{table}: {field} must be lowercase: {value}")
+
+
 def load_table_metadata(text=None):
     """Parse and validate table metadata, returning {lowercase table name: {field: value}}.
 
@@ -27,11 +44,19 @@ def load_table_metadata(text=None):
         if unknown:
             raise ValueError(f"Unknown field(s) for {table} in table metadata: {sorted(unknown)}")
         for field, value in fields.items():
-            if not isinstance(value, str) or not value.strip():
-                raise ValueError(f"{table}: {field} must be a non-empty string, got {value!r}")
-            # consumers such as bc2pg compare values to lowercased names
-            if value != value.lower():
-                raise ValueError(f"{table}: {field} must be lowercase: {value}")
+            # a primary key may be composite: a list of two or more columns
+            if field == "primary_key" and isinstance(value, list):
+                if len(value) < 2:
+                    raise ValueError(
+                        f"{table}: a primary_key list needs two or more columns, "
+                        f"use a string for one: {value!r}"
+                    )
+                for column in value:
+                    _check_name(table, field, column)
+                if len(set(value)) != len(value):
+                    raise ValueError(f"{table}: primary_key has duplicate columns: {value}")
+            else:
+                _check_name(table, field, value)
         if "sort_key" in fields and fields.get("sort_key") == fields.get("primary_key"):
             raise ValueError(
                 f"{table}: sort_key and primary_key are the same column, use primary_key only"

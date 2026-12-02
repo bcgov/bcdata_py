@@ -20,6 +20,7 @@ import logging
 import sys
 
 import bcdata
+from bcdata._tables import key_columns
 
 LOG_FORMAT = "%(asctime)s:%(levelname)s:%(name)s: %(message)s"
 
@@ -42,8 +43,10 @@ def find_problems():
             continue
         columns = {c.lower() for c in schemas[table.upper()]["properties"]}
         for key in ("primary_key", "sort_key"):
-            if key in fields and fields[key] not in columns:
-                problems.append((table, f"{key} `{fields[key]}` not found in table"))
+            # every column of a composite primary key
+            for column in key_columns(fields.get(key)):
+                if column not in columns:
+                    problems.append((table, f"{key} `{column}` not found in table"))
         if "bcdc_object_name" in fields and not bcdata.get_table_definition(table)["schema"]:
             problems.append(
                 (

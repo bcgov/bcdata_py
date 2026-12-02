@@ -61,6 +61,7 @@ import pyarrow
 import pyarrow.parquet as pq
 
 import bcdata
+from bcdata._tables import key_columns
 from bcdata.parquet import ZSTD_LEVEL, DownloadCheckError, _write_geodataframe
 
 try:
@@ -227,7 +228,7 @@ def load_config(text=None, table_metadata=None):
         ignore_columns = fields.get("ignore_columns")
         if ignore_columns is not None:
             _check_columns(table, "ignore_columns", ignore_columns)
-            if primary_key in ignore_columns:
+            if set(key_columns(primary_key)) & set(ignore_columns):
                 raise ConfigError(f"{table}: ignore_columns can't include the primary key")
             both = sorted(set(ignore_columns) & set(hash_columns or []))
             if both:
@@ -257,7 +258,13 @@ def key_config(table, fields, table_metadata=None):
             ignore_columns,
             fields.get("allow_duplicates", False),
         )
-    return KeyConfig(table_metadata[table]["primary_key"], None, ignore_columns)
+    primary_key = table_metadata[table]["primary_key"]
+    if not isinstance(primary_key, str):
+        # a composite primary key: fit_changedetector compares on one key column, so
+        # the key columns are hashed, as for hash_columns (the key is unique, so no
+        # duplicates are allowed)
+        return KeyConfig(HASH_KEY, list(primary_key), ignore_columns)
+    return KeyConfig(primary_key, None, ignore_columns)
 
 
 def find_config_problems(text=None, table_metadata=None, wfs=None):

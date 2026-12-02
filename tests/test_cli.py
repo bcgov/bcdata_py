@@ -81,6 +81,14 @@ def test_info_primary_key():
     result = runner.invoke(cli, ["info", AIRPORTS_TABLE, "--primary-key"])
     assert result.exit_code == 0
     assert result.output == "\n"
+    # a composite key: comma separated columns, and a list in the JSON
+    table = "whse_forest_tenure.ften_managed_licence_poly_svw"
+    result = runner.invoke(cli, ["info", table, "--primary-key", "--lowercase"])
+    assert result.output == (
+        "forest_file_id,map_block_id,amendment_id,ml_type_code,life_cycle_status_code\n"
+    )
+    result = runner.invoke(cli, ["info", table, "--lowercase"])
+    assert json.loads(result.output)["primary_key"][0] == "forest_file_id"
 
 
 def test_cat():

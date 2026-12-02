@@ -30,6 +30,7 @@ from shapely.geometry.point import Point
 from shapely.geometry.polygon import Polygon
 
 import bcdata
+from bcdata._tables import key_columns
 
 if not sys.warnoptions:
     warnings.simplefilter("ignore")
@@ -636,8 +637,9 @@ class BCWFS:
         if sort_key:
             return sort_key.upper()
         # otherwise use known primary key if it is present in the bundled table metadata
+        # (all the columns of a composite key: WFS 2.0 sortBy takes a comma separated list)
         elif table.lower() in bcdata.primary_keys:
-            return bcdata.primary_keys[table.lower()].upper()
+            return ",".join(c.upper() for c in key_columns(bcdata.primary_keys[table.lower()]))
         # if pk not known, use OBJECTID as default sort key when present
         elif "OBJECTID" in columns:
             return "OBJECTID"

@@ -60,6 +60,7 @@ import shapely
 from geopandas import GeoSeries
 
 import bcdata
+from bcdata._tables import key_columns
 from bcdata.wfs import BCWFS, GEOMETRY_COLUMN, Columns, parse_geometries
 
 log = logging.getLogger(__name__)
@@ -276,7 +277,8 @@ def _gdal_metadata(fields, primary_key, column_comments=None, table_comment=None
     metadata = {}
     schema = {}
     types = {f.name: f.type for f in fields}
-    if primary_key and pa.types.is_integer(types.get(primary_key, pa.null())):
+    # a single integer column only: GDAL has no composite FIDs
+    if isinstance(primary_key, str) and pa.types.is_integer(types.get(primary_key, pa.null())):
         schema["fid"] = primary_key
     comments = {
         name: {"comment": comment}
@@ -305,14 +307,17 @@ def _check_download(con, staging_path, table, n_features, n_expected, primary_ke
             "The source may have been edited during download - retry"
         )
     if primary_key and n_features:
-        pk = _quote(primary_key)
+        # rows whose key (all columns of a composite key) repeats another row's
+        pk = ", ".join(_quote(c) for c in key_columns(primary_key))
         n_dupes = con.sql(
-            f"SELECT count({pk}) - count(DISTINCT {pk}) FROM read_parquet(?)",
+            f"SELECT count(*) - count(DISTINCT ({pk})) FROM read_parquet(?) "
+            f"WHERE ({pk}) IS NOT NULL",
             params=[staging_path],
         ).fetchall()[0][0]
         if n_dupes:
             raise DownloadCheckError(
-                f"{table}: {n_dupes} duplicated values in primary key {primary_key}. "
+                f"{table}: {n_dupes} duplicated values in primary key "
+                f"{', '.join(key_columns(primary_key))}. "
                 "The source may have been edited during download - retry"
             )
 
@@ -436,8 +441,12 @@ def to_parquet(
     except Exception as e:  # noqa: BLE001
         log.warning(f"Could not retrieve BCDC table definition for {table}: {e}")
         table_definition = {"description": None, "comments": None, "schema": [], "catalogue": None}
+    # the output column name(s) of the primary key, a list for a composite key (None if
+    # any column is not in the table)
     primary_key = bcdata.primary_keys.get(table.lower())
-    primary_key = columns.names.get(primary_key.upper()) if primary_key else None
+    if primary_key:
+        names = [columns.names.get(c.upper()) for c in key_columns(primary_key)]
+        primary_key = None if None in names else names[0] if len(names) == 1 else names
 
     geometry_types = set()
     bbox = None

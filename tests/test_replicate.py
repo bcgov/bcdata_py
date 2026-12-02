@@ -155,6 +155,15 @@ def test_bundled_config_is_valid():
             "true or false",
         ),
         ('["whse_test.keyed"]\nschedule = "weekly"\nignore_columns = ["id"]', "primary key"),
+        ('["whse_test.composite"]\nschedule = "weekly"\nignore_columns = ["b"]', "primary key"),
+        (
+            '["whse_test.composite"]\nschedule = "weekly"\nhash_columns = ["a"]',
+            "remove hash_columns",
+        ),
+        (
+            '["whse_test.composite"]\nschedule = "weekly"\nallow_duplicates = true',
+            "only with hash_columns",
+        ),
         (
             '["whse_test.hashed"]\nschedule = "weekly"\nhash_columns = ["a"]\nignore_columns = ["a"]',
             "both hash_columns and ignore_columns",
@@ -162,8 +171,21 @@ def test_bundled_config_is_valid():
     ],
 )
 def test_config_errors(toml, message):
+    table_metadata = {**TABLE_METADATA, "whse_test.composite": {"primary_key": ["a", "b"]}}
     with pytest.raises(replicate.ConfigError, match=message):
-        replicate.load_config(toml, table_metadata=TABLE_METADATA)
+        replicate.load_config(toml, table_metadata=table_metadata)
+
+
+def test_key_config_composite_primary_key():
+    # a composite primary key is hashed like hash_columns, with the same key identity, so
+    # moving a natural key from hash_columns to the table metadata needs no rekey
+    table = "whse_test.composite"
+    composite = replicate.key_config(
+        table, {"schedule": "weekly"}, {table: {"primary_key": ["a", "b"]}}
+    )
+    hashed = replicate.key_config(table, {"schedule": "weekly", "hash_columns": ["a", "b"]}, {})
+    assert composite == hashed
+    assert composite == replicate.KeyConfig(replicate.HASH_KEY, ["a", "b"], [])
 
 
 def test_is_due():

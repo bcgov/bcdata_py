@@ -1,3 +1,4 @@
+import builtins
 import copy
 import json
 import logging
@@ -129,7 +130,7 @@ def list(refresh, lowercase):
     "--primary-key",
     "meta_member",
     flag_value="primary_key",
-    help="Print the primary key column of the dataset (empty if it has none).",
+    help="Print the primary key column(s) of the dataset, comma separated (empty if it has none).",
 )
 @click.option(
     "--lowercase",
@@ -154,12 +155,18 @@ def info(dataset, indent, meta_member, lowercase, verbose, quiet):
     info["count"] = bcdata.get_count(dataset)
     if lowercase:
         info["name"] = info["name"].lower()
-        if info["primary_key"]:
+        if isinstance(info["primary_key"], str):
             info["primary_key"] = info["primary_key"].lower()
+        elif info["primary_key"]:
+            info["primary_key"] = [c.lower() for c in info["primary_key"]]
         for column in info["schema"]:
             column["column_name"] = column["column_name"].lower()
     if meta_member:
         value = info[meta_member]
+        # a composite primary key as comma separated columns (eg for ADD PRIMARY KEY (...))
+        # (builtins.list: list is the name of the list command in this module)
+        if isinstance(value, builtins.list):
+            value = ",".join(value)
         # an empty line, not "None", for an item that has no value (eg no primary key)
         click.echo("" if value is None else value)
     else:

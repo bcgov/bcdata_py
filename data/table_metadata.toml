@@ -10,7 +10,9 @@
 #
 #   primary_key       column that is unique, never empty, and stable across source
 #                     refreshes - safe to use as a record identifier. Also used to
-#                     sort paged requests.
+#                     sort paged requests. For a composite key, a list of two or more
+#                     columns that are unique together (eg ["forest_file_id",
+#                     "map_block_id"]).
 #   sort_key          column that is unique and never empty within one download, but
 #                     may not be stable across refreshes - used only to sort paged
 #                     requests, never as an identifier. Takes precedence over primary_key
@@ -107,6 +109,19 @@ primary_key = "stream_crossing_id"
 
 ["whse_fish.pscis_remediation_svw"]
 primary_key = "stream_crossing_id"
+
+# objectid may not be stable, so the natural composite key is used. Unique across all
+# 3,656 records on 2026-12-01: a map block's schedule A and B polygons share an
+# amendment, and an amendment can be ACTIVE and RETIRED. A change of amendment or status
+# is reported by replicate as deleted + new
+["whse_forest_tenure.ften_managed_licence_poly_svw"]
+primary_key = [
+    "forest_file_id",
+    "map_block_id",
+    "amendment_id",
+    "ml_type_code",
+    "life_cycle_status_code",
+]
 
 ["whse_forest_tenure.ften_range_poly_svw"]
 primary_key = "objectid"

@@ -170,6 +170,13 @@ def bc2pg(
         # if primary key is not supplied, use default (if present in list)
         if not primary_key and dataset.lower() in bcdata.primary_keys:
             primary_key = bcdata.primary_keys[dataset.lower()]
+            # bc2pg (deprecated) creates single column primary keys only
+            if not isinstance(primary_key, str):
+                log.warning(
+                    f"{dataset} has a composite primary key {primary_key}, which bc2pg does "
+                    "not support: loading without a primary key"
+                )
+                primary_key = None
 
         # fail if specified primary key is not in the table
         if primary_key and primary_key.upper() not in [

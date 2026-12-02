@@ -186,6 +186,17 @@ def test_check_download(tmp_path):
         # no primary key known - only the count is checked
         _check_download(con, path, "T", 4, 4, None)
 
+    # a composite key is duplicated only when all its columns repeat
+    pq.write_table(pa.table({"A": [1, 1, 2, 2], "B": ["x", "y", "x", "x"]}), path)
+    with (
+        duckdb.connect() as con,
+        pytest.raises(DownloadCheckError, match="1 duplicated values in primary key A, B"),
+    ):
+        _check_download(con, path, "T", 4, 4, ["A", "B"])
+    pq.write_table(pa.table({"A": [1, 1, 2], "B": ["x", "y", "x"]}), path)
+    with duckdb.connect() as con:
+        _check_download(con, path, "T", 3, 3, ["A", "B"])
+
 
 def test_check_failure_writes_nothing(tmp_path, monkeypatch):
     """a failed check raises before anything is written, --no-check overrides"""
@@ -421,6 +432,8 @@ def test_gdal_metadata():
     )
     assert json.loads(meta["gdal:schema"]) == {"columns": {"id": {"comment": "the id"}}}
     assert json.loads(meta["gdal:metadata"]) == {"": {"DESCRIPTION": "a table"}}
+    # GDAL has no composite FIDs: no fid for a composite key
+    assert _gdal_metadata(fields, ["id", "code"]) == {}
 
 
 def test_gdal_fid_and_comments(tmp_path):

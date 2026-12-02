@@ -166,7 +166,13 @@ def get_table_definition(table_name):
         log.warning(f"BC Data Catalouge API search provides no schema for: {table_name}")
 
     # add primary key if present in bcdata.primary_keys
+    # (a composite key is a list of columns)
     if table_name.lower() in bcdata.primary_keys:
-        table_definition["primary_key"] = bcdata.primary_keys[table_name.lower()].upper()
+        primary_key = bcdata.primary_keys[table_name.lower()]
+        table_definition["primary_key"] = (
+            primary_key.upper()
+            if isinstance(primary_key, str)
+            else [c.upper() for c in primary_key]
+        )
 
     return table_definition

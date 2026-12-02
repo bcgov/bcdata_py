@@ -49,9 +49,10 @@ Notes:
 - Where a table has an integer primary key (in bcdata's table metadata), the file names
   it as the feature id, and `ogr2ogr` makes it the table's primary key. GDAL feature ids
   must be integers, so other tables get a generated `ogc_fid` key. To use a non-integer
-  key instead (eg `map_tile` of the map grids), replace `ogc_fid` once the table is loaded,
-  with a closing statement (`-doo` options apply only with `-update`). `bcdata info
-  --primary-key --lowercase` prints a table's key:
+  or composite key instead (eg `map_tile` of the map grids), replace `ogc_fid` once the
+  table is loaded, with a closing statement (`-doo` options apply only with `-update`).
+  `bcdata info --primary-key --lowercase` prints a table's key (the columns of a composite
+  key comma separated, as `ADD PRIMARY KEY` takes them):
 
       $ TABLE=whse_basemapping.bcgs_20k_grid
 

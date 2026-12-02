@@ -206,8 +206,8 @@ Options:
   --count           Print the count of features.
   --name            Print the table name of the dateset.
   --description     Print the description of the dateset.
-  --primary-key     Print the primary key column of the dataset (empty if it
-                    has none).
+  --primary-key     Print the primary key column(s) of the dataset, comma
+                    separated (empty if it has none).
   -l, --lowercase   Print the table name, primary key and column names as
                     lowercase (as bcdata parquet and cat/dump --lowercase
                     write them)
