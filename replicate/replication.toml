@@ -35,10 +35,11 @@
 #                 Without it, the table fails: keys logged before and after the
 #                 change don't refer to the same records (eg after hash_columns is
 #                 edited, every record is reported as deleted and inserted). If the
-#                 key type changes (integer id to generated hash, or back), the
-#                 change log's keys are all converted to strings. The key is checked
-#                 when a change is logged: remove rekey once the change log has a row
-#                 with the new key (until then, runs warn that it is still set).
+#                 key type changes (eg an integer primary key to a generated key, or
+#                 back), the change log's keys are all converted to strings. The key is
+#                 checked when a change is logged: remove rekey once the change log
+#                 has a row with the new key (until then, runs warn that it is still
+#                 set).
 #
 # Every table needs either a primary_key in table_metadata.toml or hash_columns here.
 # All names must be lowercase.
