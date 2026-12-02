@@ -94,7 +94,7 @@ Each table in `replication.toml` has a `schedule` (`daily`, `weekly`, `monthly` 
 the file describe every field.
 
 Records are matched between checks by the table's `primary_key` in
-`data/table_metadata.toml`. A table with no primary key needs `hash_columns`: a key is
+`src/bcdata/table_metadata.toml`. A table with no primary key needs `hash_columns`: a key is
 generated from those columns. Each table has one or the other, never both. A generated
 key is:
 
@@ -118,7 +118,7 @@ Exit codes (`--validate`): `0` valid, `3` problems found (listed in the log, and
 reached).
 
 `.github/workflows/validate-tables.yml` runs it on pull requests that change this folder,
-and weekly alongside the `data/table_metadata.toml` check (`scripts/validate_tables.py`),
+and weekly alongside the `src/bcdata/table_metadata.toml` check (`scripts/validate_tables.py`),
 opening an issue if either finds problems.
 
 ## Behaviour
