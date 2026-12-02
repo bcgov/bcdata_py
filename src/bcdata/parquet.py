@@ -432,7 +432,8 @@ def to_parquet(
 
     # catalogue metadata is nice to have, do not fail the download without it
     try:
-        table_definition = bcdata.get_table_definition(table)
+        # (retried briefly, see OPTIONAL_LOOKUP_RETRY_POLICY)
+        table_definition = bcdata.bcdc._optional_table_definition_lookup(table)
     except Exception as e:  # noqa: BLE001
         log.warning(f"Could not retrieve BCDC table definition for {table}: {e}")
         table_definition = {"description": None, "comments": None, "schema": [], "catalogue": None}

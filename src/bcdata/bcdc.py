@@ -51,8 +51,7 @@ def _package_show(package):
     return _check_response(r)
 
 
-@stamina.retry(on=_is_retryable, **RETRY_POLICY)
-def _table_definition(table_name):
+def _table_definition_request(table_name):
     r = _session().get(
         BCDC_API_URL + "package_search",
         params={"q": "res_extras_object_name:" + table_name},
@@ -61,6 +60,17 @@ def _table_definition(table_name):
     if r.status_code in [400, 401, 404]:
         raise ServiceException(r.text)  # presumed request error
     return _check_response(r)
+
+
+_table_definition = stamina.retry(on=_is_retryable, **RETRY_POLICY)(_table_definition_request)
+
+# to_parquet can do without the catalogue metadata, so its lookup is retried for about a
+# minute rather than for the full RETRY_POLICY (up to 10 minutes): a catalogue outage
+# then delays each download by about a minute, not ten
+OPTIONAL_LOOKUP_RETRY_POLICY = {"attempts": 3, "timeout": 60, "wait_initial": 5, "wait_max": 20}
+_optional_table_definition = stamina.retry(on=_is_retryable, **OPTIONAL_LOOKUP_RETRY_POLICY)(
+    _table_definition_request
+)
 
 
 def get_table_name(package):
@@ -118,13 +128,23 @@ def get_table_definition(table_name):
 
     catalogue is None if no catalogue record matches the table.
     """
+    return _get_table_definition(table_name, _table_definition)
+
+
+def _optional_table_definition_lookup(table_name):
+    """get_table_definition with a short retry budget, for callers that can do without it"""
+    return _get_table_definition(table_name, _optional_table_definition)
+
+
+def _get_table_definition(table_name, request):
+    """get_table_definition, making the catalogue search with request"""
     # only allow searching for tables present in WFS list
     table_name = table_name.upper()
     if table_name not in bcdata.list_tables():
         raise ValueError(f"Only tables available via WFS are supported, {table_name} not found")
 
     # search the api for the provided table
-    r = _table_definition(table_name)
+    r = request(table_name)
 
     # start with an empty table definition dict
     table_definition = {
