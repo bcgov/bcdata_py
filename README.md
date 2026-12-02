@@ -338,7 +338,7 @@ Load data to PostgreSQL with `ogr2ogr`, from files written by `bcdata parquet`, 
 All data are as supplied from the server by default: BC Albers / `EPSG:3005`. 
 Use some other tool to reproject the data as required.
 
-## License
+## Data License
 
 Licenses vary by table: most are the
 [Open Government Licence - British Columbia](https://www2.gov.bc.ca/gov/content?id=A519A56BC2BF44E4A008B33FCF527F61),
