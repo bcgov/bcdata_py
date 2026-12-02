@@ -1,6 +1,6 @@
 """Validate the table metadata against the live services.
 
-data/table_metadata.toml (bundled with the package): checks that every table exists in
+src/bcdata/table_metadata.toml (bundled with the package): checks that every table exists in
 the WFS, that each primary_key and sort_key column is present in the WFS table schema,
 and that each bcdc_object_name lets the BC Data Catalogue search find the table's
 schema. Column values are not checked for uniqueness.
@@ -59,7 +59,7 @@ def write_report(problems, path):
     lines = [
         (
             f"`scripts/validate_tables.py` found {len(problems)} problem(s) in "
-            "`data/table_metadata.toml`:"
+            "`src/bcdata/table_metadata.toml`:"
         ),
         "",
         "| Table | Problem |",
@@ -69,7 +69,7 @@ def write_report(problems, path):
     lines += [
         "",
         (
-            "Update or remove the affected entries in `data/table_metadata.toml`, then "
+            "Update or remove the affected entries in `src/bcdata/table_metadata.toml`, then "
             "confirm with `python scripts/validate_tables.py`. This issue is closed automatically when "
             "validation passes."
         ),

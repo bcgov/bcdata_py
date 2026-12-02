@@ -6,7 +6,9 @@ fix these issues.
 
 ## table_metadata.toml
 
-Per-table metadata, bundled with the bcdata package and loaded on import
+Moved to [`src/bcdata/table_metadata.toml`](../src/bcdata/table_metadata.toml), inside the
+package (it was a symlink there, which breaks checkouts without symlink support, eg on
+Windows). Per-table metadata, bundled with the bcdata package and loaded on import
 (`bcdata.table_metadata`). Each entry is a table name with one or more of these fields:
 
 - `primary_key`: column that is unique, never empty, and stable across source refreshes, and
@@ -22,9 +24,6 @@ against the live services:
 
 This script is run on pull requests that change the file, plus on a scheduled basis to check
 for changes to the services.
-
-Note that `src/bcdata/table_metadata.toml` is a symlink to this file so that the file gets
-included in the package. Edit the file here.
 
 ## primary_keys.json (deprecated)
 
