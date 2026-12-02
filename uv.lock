@@ -62,7 +62,7 @@ provides-extras = ["test"]
 
 [package.metadata.requires-dev]
 replicate = [
-    { name = "fit-changedetector", specifier = ">=0.1.0a4" },
+    { name = "fit-changedetector", specifier = ">=1.1" },
     { name = "obstore", specifier = ">=0.12.1" },
 ]
 
