@@ -221,12 +221,6 @@ def dump(
       $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw
       $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw --query "AIRPORT_NAME='Victoria Harbour (Shoal Point) Heliport'"
       $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw --bounds xmin ymin xmax ymax
-
-    It can also be combined to read bounds of a feature dataset using Fiona:
-
-    \b
-      $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw --bounds $(fio info aoi.shp --bounds)
-
     """
     verbosity = verbose - quiet
     configure_logging(verbosity)
