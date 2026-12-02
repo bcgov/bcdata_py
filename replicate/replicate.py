@@ -134,8 +134,16 @@ FIELDS = {
     "rekey",
 }
 GEOMETRY_COLUMN = "geometry"
-# name of the generated key column, in the diff and change records only
+# names of the generated key column, in the diff and change records only: the values
+# of the key columns as a JSON array (eg ["W0010","D",9]), or, for a key that includes
+# the geometry, a fit_changedetector hash
+VALUE_KEY = "_bcdata_key"
 HASH_KEY = "_bcdata_hash_key"
+
+
+def generated_key_column(columns):
+    """The generated key column for a key made of these columns"""
+    return HASH_KEY if GEOMETRY_COLUMN in columns else VALUE_KEY
 
 
 class ConfigError(ValueError):
@@ -158,7 +166,7 @@ class CatalogueMissingError(RuntimeError):
 class KeyConfig:
     """How records of a table are matched between files"""
 
-    column: str  # key column: the primary key, or HASH_KEY when generated
+    column: str  # key column: the primary key, or VALUE_KEY / HASH_KEY when generated
     hash_columns: list | None = None  # columns hashed to generate the key
     ignore_columns: list = field(default_factory=list)  # left out of the comparison
     allow_duplicates: bool = False  # generated keys only
@@ -251,9 +259,10 @@ def key_config(table, fields, table_metadata=None):
         table_metadata = bcdata.table_metadata
     ignore_columns = list(fields.get("ignore_columns", []))
     if fields.get("hash_columns"):
+        columns = list(fields["hash_columns"])
         return KeyConfig(
-            HASH_KEY,
-            list(fields["hash_columns"]),
+            generated_key_column(columns),
+            columns,
             ignore_columns,
             fields.get("allow_duplicates", False),
         )
@@ -506,11 +515,57 @@ def _hash_text(series):
     return text
 
 
-def add_key(fcd, df, hash_columns, allow_duplicates):
+def _key_values(series):
+    """Values of a key column as JSON values, the same whatever type bcdata inferred:
+    whole numbers as integers (1, not 1.0), dates and times as ISO strings, nulls as
+    None (written null)"""
+    if pandas.api.types.is_bool_dtype(series):
+        return [None if pandas.isna(v) else bool(v) for v in series]
+    if pandas.api.types.is_numeric_dtype(series):
+        values = series.astype("Float64")
+        whole = ((values == values.round()) & (values.abs() < 1e18)).fillna(False)
+        return [
+            None if pandas.isna(v) else int(v) if w else float(v)
+            for v, w in zip(values, whole, strict=True)
+        ]
+    if pandas.api.types.is_datetime64_any_dtype(series):
+        return [None if pandas.isna(v) else v.isoformat() for v in series]
+    return [
+        None
+        if v is None or (isinstance(v, float) and pandas.isna(v)) or v is pandas.NA
+        else v.isoformat()
+        if hasattr(v, "isoformat")
+        else str(v)
+        for v in series
+    ]
+
+
+def add_value_key(df, columns, allow_duplicates):
+    """Add VALUE_KEY: each record's key column values as a compact JSON array, eg
+    ["W0010","D",9] - readable, unambiguous whatever the values (unlike joining them
+    with a delimiter), and the same as DuckDB's json_array() of the columns"""
+    values = [_key_values(df[c]) for c in columns]
+    keys = [
+        json.dumps(list(row), separators=(",", ":"), ensure_ascii=False)
+        for row in zip(*values, strict=True)
+    ]
+    df = df.assign(**{VALUE_KEY: keys})
+    n_duplicated = int(df[VALUE_KEY].duplicated().sum())
+    if n_duplicated and not allow_duplicates:
+        raise ValueError(
+            f"{n_duplicated} records repeat the key values of another record ({columns})"
+        )
+    return df
+
+
+def add_key(fcd, df, keys):
     """Add the generated key column, returning (df, number of records dropped)"""
+    hash_columns, allow_duplicates = keys.hash_columns, keys.allow_duplicates
     missing = [c for c in hash_columns if c not in df.columns]
     if missing:
         raise ValueError(f"hash_columns not present in data: {missing}")
+    if keys.column == VALUE_KEY:
+        return add_value_key(df, hash_columns, allow_duplicates), 0
     hash_geometry = GEOMETRY_COLUMN in hash_columns
     n_dropped = int(df.geometry.isna().sum()) if hash_geometry else 0
     # numeric columns are hashed as text copies (see _hash_text), so the compared
@@ -584,8 +639,8 @@ def diff_files(path_a, path_b, keys, timestamp=None, records=True):
             raise ValueError(f"hash_columns changed type and can't be compared: {bad}")
     dropped = {"previous": 0, "current": 0}
     if hash_columns:
-        df_a, dropped["previous"] = add_key(fcd, df_a, hash_columns, keys.allow_duplicates)
-        df_b, dropped["current"] = add_key(fcd, df_b, hash_columns, keys.allow_duplicates)
+        df_a, dropped["previous"] = add_key(fcd, df_a, keys)
+        df_b, dropped["current"] = add_key(fcd, df_b, keys)
     elif key in incomparable:
         raise ValueError(f"primary key {key} changed type and can't be compared")
 
@@ -773,6 +828,14 @@ def read_change_log(dest, table, local_path):
     return pq.read_table(local_path)
 
 
+def _keys_logged(change_log):
+    """Whether any change log row lists keys"""
+    for name in KEY_LIST_COLUMNS:
+        if name in change_log.column_names and any(change_log[name].to_pylist()):
+            return True
+    return False
+
+
 def check_key(table, keys, change_log, rekey):
     """Compare the table's key with the last change log row's.
 
@@ -792,8 +855,15 @@ def check_key(table, keys, change_log, rekey):
         return False
 
     def describe(column, hash_columns):
-        return f"hash of {hash_columns}" if hash_columns else f"primary key {column}"
+        if not hash_columns:
+            return f"primary key {column}"
+        return f"{'hash' if column == HASH_KEY else 'values'} of {hash_columns}"
 
+    if not _keys_logged(change_log):
+        # only rows without keys (eg the initial load): nothing logged refers to records
+        # by the old key, so the new key needs no rekey
+        log.info(f"{table}: key changed from {describe(*previous)} to {describe(*current)}")
+        return False
     if not rekey:
         raise RekeyError(
             f"{table}: key changed from {describe(*previous)} to {describe(*current)} "

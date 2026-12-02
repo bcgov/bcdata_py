@@ -16,9 +16,10 @@
 #                 table's change log (<table>/changes.parquet) still has the counts
 #                 and the keys of the inserted, deleted and updated records
 #   hash_columns  for tables with no primary_key in table_metadata.toml: the columns
-#                 hashed (with fit_changedetector) to generate a key for change
-#                 detection. List the columns that identify a record, not descriptive
-#                 ones, and never a regenerated id. Include "geometry" to hash the
+#                 a key is generated from, for change detection: their values (logged
+#                 as a JSON array, eg ["W0010","D",9]), or a hash when "geometry" is
+#                 included. List the columns that identify a record, not descriptive
+#                 ones, and never a regenerated id. Include "geometry" to key on the
 #                 geometry. Not allowed for tables that have a primary_key.
 #   ignore_columns  columns left out of the comparison, eg an id regenerated on every
 #                 refresh (otherwise every record would be reported as modified).
@@ -116,7 +117,7 @@ schedule = "monthly"
 
 ["whse_forest_tenure.ften_managed_licence_poly_svw"]
 schedule = "monthly"
-# objectid may not be stable, so a natural composite key is hashed (without the
+# objectid may not be stable, so a natural composite key is used (without the
 # geometry, so geometry edits are reported as modifications). Unique across all 3,656
 # records on 2026-12-01; a map block's schedule A and B polygons share an amendment, and
 # an amendment can be ACTIVE and RETIRED. A change of amendment or status is reported
@@ -134,7 +135,7 @@ schedule = "monthly"
 
 ["whse_forest_tenure.ften_road_section_lines_svw"]
 schedule = "monthly"
-# a road section within a forest tenure file - a natural composite key, hashed
+# a road section within a forest tenure file - a natural composite key, keyed
 # without geometry so that geometry edits are reported as modifications.
 # forest_file_id + road_section_id alone is not unique: on 2026-11-24, 558 sections
 # each had an ACTIVE and a PENDING record, so life_cycle_status_code is included
