@@ -330,7 +330,7 @@ Dump data to geojson that conforms to [RFC7946](https://tools.ietf.org/html/rfc7
         ogr2ogr -f GeoJSON -lco RFC7946=YES /vsistdout/ /vsistdin/ > airports-4326.geojson
 
 Load data to PostgreSQL with `ogr2ogr`, from files written by `bcdata parquet`, a
-`bcdata cat` stream, or the [GeoParquet mirror](replicate/README.md): see
+`bcdata cat` stream, or the [GeoParquet mirror](https://nrs.objectstore.gov.bc.ca/pksfbm/bcdata/manifest.json): see
 [postgresql.md](postgresql.md). (`bcdata bc2pg` is deprecated.)
 
 ## Projections / CRS

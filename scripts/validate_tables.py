@@ -5,7 +5,7 @@ the WFS, that each primary_key and sort_key column is present in the WFS table s
 and that each bcdc_object_name lets the BC Data Catalogue search find the table's
 schema. Column values are not checked for uniqueness.
 
-The replication config is validated separately: python replicate/replicate.py --validate
+The GeoParquet mirror's replication config is validated in the bc2parquet repository.
 
     python scripts/validate_tables.py [--report report.md]
 

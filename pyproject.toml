@@ -42,13 +42,6 @@ test = [
   "requests-mock"
 ]
 
-[dependency-groups]
-# replicate/replicate.py (GeoParquet mirror change detection), not a package dependency
-replicate = [
-  "fit_changedetector>=1.1",
-  "obstore>=0.12.1",
-]
-
 [project.scripts]
 bcdata = "bcdata.cli:cli"
 

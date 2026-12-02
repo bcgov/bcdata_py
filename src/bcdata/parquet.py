@@ -224,41 +224,6 @@ def _compression_level(compression, compression_level):
     return compression_level
 
 
-def _write_geodataframe(gdf, path, compression="zstd", compression_level=None):
-    """Write a GeoDataFrame to a GeoParquet 2.0 file, with the geometry encoded as
-    to_parquet encodes it: the native Parquet GEOMETRY type (CRS as PROJJSON) plus
-    "geo" metadata. Rows are written in their current order, in one row group. For
-    small derived files, eg the change records files written by replicate/replicate.py
-    (geopandas' to_parquet writes GeoParquet 1.1, without the native type)"""
-    name = gdf.geometry.name
-    if gdf.crs is None:
-        raise ValueError("GeoDataFrame has no CRS")
-    geoms = np.asarray(gdf.geometry, dtype=object)
-    present = ~(shapely.is_missing(geoms) | shapely.is_empty(geoms))
-    geometry_types, bbox = _geometry_summary(geoms, present)
-    crs_json = gdf.crs.to_json_dict()
-    geom_type = ga.wkb().with_crs(json.dumps(crs_json))
-    wkb = pa.array(shapely.to_wkb(geoms).tolist(), type=pa.binary())
-    # dropping the geometry column leaves a plain pandas DataFrame
-    attributes = pa.Table.from_pandas(gdf.drop(columns=name), preserve_index=False)
-    geo = _geo_metadata(crs_json, geometry_types, None if bbox is None else bbox.tolist())
-    geo["primary_column"] = name
-    geo["columns"] = {name: geo["columns"][GEOMETRY_COLUMN]}
-    table = attributes.add_column(
-        list(gdf.columns).index(name),
-        pa.field(name, geom_type),
-        pa.ExtensionArray.from_storage(geom_type, wkb),
-    )
-    # drop pandas' schema metadata, keep only the geo key
-    table = table.replace_schema_metadata({"geo": json.dumps(geo)})
-    pq.write_table(
-        table,
-        path,
-        compression=compression,
-        compression_level=_compression_level(compression, compression_level),
-    )
-
-
 def _gdal_metadata(fields, primary_key, column_comments=None, table_comment=None):
     """GDAL's key/value metadata for the parts of the bcdata metadata that GDAL uses,
     so that eg ogr2ogr to PostgreSQL sets the primary key and comments (as bc2pg did).
