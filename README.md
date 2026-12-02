@@ -1,6 +1,6 @@
 # bcdata 
 
-[![Actions Status](https://github.com/smnorris/bcdata/actions/workflows/tests.yml/badge.svg)](https://github.com/smnorris/bcdata/actions?query=workflow%3Atests)
+[![Actions Status](https://github.com/bcgov/bcdata_py/actions/workflows/tests.yml/badge.svg)](https://github.com/bcgov/bcdata_py/actions?query=workflow%3Atests)
 [![pypi](https://img.shields.io/pypi/v/bcdata.svg)](https://pypi.python.org/pypi/bcdata/)
 
 Python and command line tools for quick access to DataBC geo-data available via WFS.
@@ -9,13 +9,10 @@ There is a [wealth of British Columbia geographic information available as open
 data](https://catalogue.data.gov.bc.ca/dataset?download_audience=Public),
 but most sources are available only via WFS - and the syntax to download WFS data via `ogr2ogr` and/or `curl/wget` can be awkward.
 
-This tool attempts to simplify downloads of BC geographic data and smoothly integrate with PostGIS and Python GIS tools like `geopandas` and `fiona`. The tool only accesses geographic data [avialable via WFS](https://bcgov.github.io/data-publication/pages/tips_tricks_webservices.html) - for other BC open data, download the files directly with `requests` / `curl` / `ogr2ogr` / etc (or the [bcdata R package](https://github.com/bcgov/bcdata)).
+This tool attempts to simplify downloads of BC geographic data and smoothly integrate with PostGIS and Python GIS tools like `geopandas`. The tool only accesses geographic data [available via WFS](https://bcgov.github.io/data-publication/pages/tips_tricks_webservices.html) - for other BC open data, download the files directly with `requests` / `curl` / `ogr2ogr` / etc (or the [bcdata R package](https://github.com/bcgov/bcdata)).
 
 
 If downloads are failing, consult the [BCGov Data Systems and Services status monitor](https://catalogue-status.data.gov.bc.ca) - this tool depends on BC Open Geospatial Web Services API at [openmaps.gov.bc.ca](https://openmaps.gov.bc.ca/geo/pub/ows?service=WFS&request=Getcapabilities) and the [BC Data Catalogue API](https://catalogue.data.gov.bc.ca/dataset/bc-data-catalogue-api).
-
-**Disclaimer**  
-*Data are generally licensed as [OGL-BC](http://www2.gov.bc.ca/gov/content/governments/about-the-bc-government/databc/open-data/open-government-license-bc), but it is the user's responsibility to check the licensing for any downloads.*
 
 ## Installation and dependencies
 
@@ -23,24 +20,14 @@ Install with `pip`:
 
     $ pip install bcdata
 
-Note that `bcdata` requires `gdal` to already be installed to a known location.
-If this is not the case on your system, the [GeoPandas guide](https://geopandas.org/en/stable/getting_started/install.html) is useful for setting up a stand alone environment with `conda`.
+The examples below that use `ogr2ogr` also need the [GDAL](https://gdal.org) command line tools.
 
 ## Configuration
 
-### Default PostgreSQL database
+### Table list cache
 
-The default target database connection (used by `bc2pg`) can be set via the `DATABASE_URL` environment variable (the password parameter should not be required if using a [.pgpass file](https://www.postgresql.org/docs/current/libpq-pgpass.html))
-
-Linux/Mac: `export DATABASE_URL=postgresql://{username}:{password}@{hostname}:{port}/{database}`
-
-Windows:   `SET DATABASE_URL=postgresql://{username}:{password}@{hostname}:{port}/{database}`
-
-
-### Layer list cache
-
-To reduce the volume of requests, the list of layers available via WFS (the WFS GetCapabilities response) is cached locally.
-Layer schemas are not cached, they are requested once each time bcdata runs.
+To reduce the volume of requests, the list of tables available via WFS (the WFS GetCapabilities response) is cached locally.
+Table schemas are not cached, they are requested once each time bcdata runs.
 Location of the cache defaults to `~/.bcdata` but can be modified by setting the `BCDATA_CACHE` environment variable:
 
 `export BCDATA_CACHE=/path/to/bcdata_cache`
@@ -49,14 +36,11 @@ The cache will automatically refresh after 30 days - force a cache refresh by de
 
 ## Usage
 
-Typical usage will involve a manual search of the [DataBC Catalogue](https://catalogue.data.gov.bc.ca/dataset?download_audience=Public) to find a layer of interest. Once a dataset of interest is found, note the key with which to retreive it. This can be either the `id`/`package name` (the last portion of the url) or the `Object Name` (Under `Object Description`).
-
-For example, for [BC Airports]( https://catalogue.data.gov.bc.ca/dataset/bc-airports), either of these keys will work:
-
-- id/package name: `bc-airports`
-- object name: `WHSE_IMAGERY_AND_BASE_MAPS.GSR_AIRPORTS_SVW`
-
-Note that some packages [may have more than one layer](https://catalogue.data.gov.bc.ca/dataset/forest-development-units) - if you request a package like this, `bcdata` will prompt you with a list of valid object/table names to use instead of the package name.
+Tables are requested by name, in the form `schema.table`: the `Object Name` shown in the
+[DataBC Catalogue](https://catalogue.data.gov.bc.ca/dataset?download_audience=Public) (under
+`Object Description`), or listed by `bcdata list`. For example, for
+[BC Airports](https://catalogue.data.gov.bc.ca/dataset/bc-airports) the table is
+`whse_imagery_and_base_maps.gsr_airports_svw`. Names can be given in upper or lower case.
 
 
 ### Python module
@@ -66,23 +50,23 @@ import bcdata
 
 # get a feature as geojson
 geojson = bcdata.get_data(
-    'bc-airports',
+    'whse_imagery_and_base_maps.gsr_airports_svw',
     query="AIRPORT_NAME='Terrace (Northwest Regional) Airport'"
 )
 geojson
-{'type': 'FeatureCollection', 'features': [{'type': 'Feature', 'id': 'WHSE_IMAGERY_AND_BASE_MAPS.GSR_AIRPORTS_SVW.fid-f0cdbe4_16811fe142b_-6f34', 'geometry': {'type': 'Point', ...
+{'type': 'FeatureCollection', 'features': [{'type': 'Feature', 'geometry': {'type': 'Point', 'coordinates': [833428.6, 1055402.5001]}, ...
 
 # optionally, load data as a geopandas GeoDataFrame. Column types are set from the
 # table schema, as for GeoParquet output: integers are pandas' nullable Int64 (they
 # stay integers when there are nulls) and dates are datetime.date values
 gdf = bcdata.get_data(
-    'bc-airports',
+    'whse_imagery_and_base_maps.gsr_airports_svw',
     query="AIRPORT_NAME='Terrace (Northwest Regional) Airport'",
     as_gdf=True
 )
-gdf.head()
-AERODROME_STATUS AIRCRAFT_ACCESS_IND                          AIRPORT_NAME                ...                TC_LID_CODE WEBSITE_URL                          geometry
-0        Certified                   Y  Terrace (Northwest Regional) Airport                ...                       None        None  POINT (-128.5783333 54.46861111)
+gdf[["AIRPORT_NAME", "geometry"]]
+                           AIRPORT_NAME                    geometry
+0  Terrace (Northwest Regional) Airport  POINT (833428.6 1055402.5)
 ```
 
 ### CLI
@@ -99,7 +83,9 @@ Options:
   --help     Show this message and exit.
 
 Commands:
-  bc2pg    Load a DataBC WFS layer to a postgres db
+  bc2pg    Load a DataBC WFS layer to a postgres db (DEPRECATED: Load data to
+           PostgreSQL with ogr2ogr instead - see
+           https://github.com/bcgov/bcdata_py/blob/main/postgresql.md)
   cat      Write DataBC features to stdout as GeoJSON feature objects.
   dump     Write DataBC features to stdout as GeoJSON feature collection.
   info     Print basic metadata about a DataBC WFS layer as JSON.
@@ -114,9 +100,9 @@ $ bcdata bc2pg --help
 
 Usage: bcdata bc2pg [OPTIONS] DATASET
 
-  Load a DataBC WFS layer to a postgres db
-
-   $ bcdata bc2pg whse_imagery_and_base_maps.gsr_airports_svw
+  Load a DataBC WFS layer to a postgres db (DEPRECATED: Load data to
+  PostgreSQL with ogr2ogr instead - see
+  https://github.com/bcgov/bcdata_py/blob/main/postgresql.md)
 
 Options:
   -db, --db_url TEXT              Target database url, defaults to
@@ -181,13 +167,9 @@ Usage: bcdata dump [OPTIONS] DATASET
 
   Write DataBC features to stdout as GeoJSON feature collection.
 
-    $ bcdata dump bc-airports
-    $ bcdata dump bc-airports --query "AIRPORT_NAME='Victoria Harbour (Shoal Point) Heliport'"
-    $ bcdata dump bc-airports --bounds xmin ymin xmax ymax
-
-  It can also be combined to read bounds of a feature dataset using Fiona:
-
-    $ bcdata dump bc-airports --bounds $(fio info aoi.shp --bounds)
+    $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw
+    $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw --query "AIRPORT_NAME='Victoria Harbour (Shoal Point) Heliport'"
+    $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw --bounds xmin ymin xmax ymax
 
 Options:
   --query TEXT                    A valid CQL or ECQL query
@@ -258,8 +240,8 @@ Usage: bcdata parquet [OPTIONS] DATASET
 
   Write DataBC features to a GeoParquet 2.0 file.
 
-    $ bcdata parquet bc-airports
-    $ bcdata parquet bc-airports -o s3://my-bucket/airports.parquet
+    $ bcdata parquet whse_imagery_and_base_maps.gsr_airports_svw
+    $ bcdata parquet whse_imagery_and_base_maps.gsr_airports_svw -o s3://my-bucket/airports.parquet
 
   Features are spatially sorted (Hilbert curve) and geometries are stored in
   BC Albers using the native Parquet GEOMETRY type, with GeoParquet metadata.
@@ -292,97 +274,84 @@ Options:
   --help                          Show this message and exit.
 ```
 
-#### CLI notes
-
-Note that `bc2pg` creates `bcdata.log` and logs the most recent download date for each table downloaded.
-Disable with the switch `--no_timestamp` if you do not wish to create this table.
-
-Example of a record in `bcdata.log`:
-
-```
-mydb=# select * from bcdata.log;
-                 table_name                  |        latest_download
----------------------------------------------+-------------------------------
- whse_imagery_and_base_maps.gsr_airports_svw | 2021-02-17 11:50:34.044481-08
-```
-
-
 #### CLI examples
 
 Search the data listing for airports:
 
-      $ bcdata list | grep AIRPORTS
-      WHSE_IMAGERY_AND_BASE_MAPS.GSR_AIRPORTS_SVW
+    $ bcdata list | grep AIRPORTS
+    WHSE_IMAGERY_AND_BASE_MAPS.GSR_AIRPORTS_SVW
 
-Describe a dataset. Note that if we know the id of a dataset, we can use that rather than the object name:
+Describe a table:
 
-    $ bcdata info bc-airports --indent 2
+    $ bcdata info whse_imagery_and_base_maps.gsr_airports_svw --indent 2
     {
-      "name": "WHSE_IMAGERY_AND_BASE_MAPS.GSR_AIRPORTS_SVW",
-      "count": 455,
-      "schema": {
-        "properties": {
-          "CUSTODIAN_ORG_DESCRIPTION": "string",
-          "BUSINESS_CATEGORY_CLASS": "string",
-          "BUSINESS_CATEGORY_DESCRIPTION": "string",
-          "OCCUPANT_TYPE_DESCRIPTION": "string",
-          ...etc...
+      "description": "BC Airports identifies locations where aircraft may take-off and land. ...",
+      "comments": "GSR_AIRPORTS_SVW is a spatially enabled layer comprising AIRPORTS ...",
+      "schema": [
+        {
+          "column_comments": "CUSTODIAN_ORG_DESCRIPTION contains the name or description of the custodial organization (usually Ministry and Branch)",
+          "column_name": "CUSTODIAN_ORG_DESCRIPTION",
+          "data_precision": 200,
+          "data_type": "VARCHAR2",
+          "short_name": "CUST_ORG"
         },
-        "geometry": "GeometryCollection",
-        "geometry_column": "SHAPE"
-      }
+        ...etc...
+      ],
+      "primary_key": null,
+      "catalogue": {
+        "title": "BC Airports",
+        "url": "https://catalogue.data.gov.bc.ca/dataset/bc-airports",
+        "license": {
+          "title": "Open Government Licence - British Columbia",
+          "url": "https://www2.gov.bc.ca/gov/content?id=A519A56BC2BF44E4A008B33FCF527F61"
+        },
+        "publisher": "GeoBC Branch"
+      },
+      "name": "WHSE_IMAGERY_AND_BASE_MAPS.GSR_AIRPORTS_SVW",
+      "count": 451
     }
 
-The JSON output can be manipulated with [jq](https://stedolan.github.io/jq/). For example, to show only the fields available in the dataset:
+The JSON output can be manipulated with [jq](https://jqlang.org/). For example, to list the columns of the table:
 
-    $ bcdata info bc-airports | jq '.schema'
-    {
-      "CUSTODIAN_ORG_DESCRIPTION": "string",
-      "BUSINESS_CATEGORY_CLASS": "string",
-      "BUSINESS_CATEGORY_DESCRIPTION": "string",
-      "OCCUPANT_TYPE_DESCRIPTION": "string",
-      etc...
-    }
+    $ bcdata info whse_imagery_and_base_maps.gsr_airports_svw | jq -r '.schema[].column_name'
+    CUSTODIAN_ORG_DESCRIPTION
+    BUSINESS_CATEGORY_CLASS
+    BUSINESS_CATEGORY_DESCRIPTION
+    OCCUPANT_TYPE_DESCRIPTION
+    ...etc...
 
 Dump data as supplied by server (BC Albers):
 
-    $ bcdata dump bc-airports > bc-airports.geojson
+    $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw > airports.geojson
 
-Dump data to geojson that conforms to [RFC7946](https://tools.ietf.org/html/rfc7946#section-4)):
+Dump data to geojson that conforms to [RFC7946](https://tools.ietf.org/html/rfc7946#section-4):
 
-    $ bcdata dump bc-airports | \
-        ogr2ogr -f GeoJSON -lco RFC7946=YES /vsistdout/ /vsistdin/ > bc-airports-4326.geojson
+    $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw | \
+        ogr2ogr -f GeoJSON -lco RFC7946=YES /vsistdout/ /vsistdin/ > airports-4326.geojson
 
-Dump to Parquet on S3:
-
-    $ bcdata dump bc-airports | \
-        ogr2ogr -f Parquet /vsis3/$BUCKET/airports.parquet /vsistdin/
-
-Load data to postgres and run a spatial query:
-
-    $ bcdata bc2pg bc-airports \
-        --db_url postgresql://postgres:postgres@localhost:5432/postgis
-
-    $ bcdata bc2pg WHSE_LEGAL_ADMIN_BOUNDARIES.ABMS_MUNICIPALITIES_SP \
-        --db_url postgresql://postgres:postgres@localhost:5432/postgis
-
-    $ psql -c \
-      "SELECT airport_name
-       FROM whse_imagery_and_base_maps.gsr_airports_svw a
-       INNER JOIN whse_legal_admin_boundaries.abms_municipalities_sp m
-       ON ST_Intersects(a.geom, m.geom)
-       WHERE admin_area_name LIKE '%Victoria%'"
-                               airport_name
-    ------------------------------------------------------------------
-     Victoria Harbour (Camel Point) Heliport
-     Victoria Inner Harbour Airport (Victoria Harbour Water Airport)
-     Victoria Harbour (Shoal Point) Heliport
-    (3 rows)
+Load data to PostgreSQL with `ogr2ogr`, from files written by `bcdata parquet`, a
+`bcdata cat` stream, or the [GeoParquet mirror](replicate/README.md): see
+[postgresql.md](postgresql.md). (`bcdata bc2pg` is deprecated.)
 
 ## Projections / CRS
 
 All data are as supplied from the server by default: BC Albers / `EPSG:3005`. 
 Use some other tool to reproject the data as required.
+
+## Data License
+
+Licenses vary by table: most are the
+[Open Government Licence - British Columbia](https://www2.gov.bc.ca/gov/content?id=A519A56BC2BF44E4A008B33FCF527F61),
+but not all (eg `whse_fish.pscis_remediation_svw` is "Access Only"). Check the license of
+any table you use. `bcdata info` includes it, from the table's BC Data Catalogue record:
+
+    $ bcdata info whse_imagery_and_base_maps.gsr_airports_svw | jq '.catalogue.license'
+    {
+      "title": "Open Government Licence - British Columbia",
+      "url": "https://www2.gov.bc.ca/gov/content?id=A519A56BC2BF44E4A008B33FCF527F61"
+    }
+
+Files written by `bcdata parquet` record it too, in their `bcdata` metadata.
 
 ## Development and testing
 
@@ -398,9 +367,7 @@ Start one locally with docker (after editing the `docker-compose.yml` as needed)
     $ docker compose up -d
     $ export BCDATA_TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:8080/postgres
 
-
-
-install `bcdata` in development mode with [`uv`](https://docs.astral.sh/uv/):
+Install `bcdata` in development mode with [`uv`](https://docs.astral.sh/uv/):
 
     $ uv sync --extra test
     $ uv run pytest

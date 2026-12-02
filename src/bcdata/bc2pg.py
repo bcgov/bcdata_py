@@ -1,4 +1,6 @@
+import functools
 import logging
+import warnings
 
 import numpy
 from psycopg import sql
@@ -14,6 +16,23 @@ from bcdata.database import Database
 from bcdata.wfs import BCWFS
 
 log = logging.getLogger(__name__)
+
+# what to use instead of bc2pg - also shown by the CLI's help (see cli.py)
+# the URL is printed by installed versions: keep postgresql.md at this path on main
+DEPRECATION_ADVICE = (
+    "Load data to PostgreSQL with ogr2ogr instead - see "
+    "https://github.com/bcgov/bcdata_py/blob/main/postgresql.md"
+)
+DEPRECATION_MESSAGE = (
+    f"bc2pg is deprecated and will be removed in a future release. {DEPRECATION_ADVICE}"
+)
+
+
+@functools.cache
+def _log_deprecation():
+    """Log the deprecation notice, once per process (not once per table loaded)"""
+    log.warning(DEPRECATION_MESSAGE)
+
 
 SUPPORTED_TYPES = [
     "POINT",
@@ -64,7 +83,14 @@ def bc2pg(
     append=False,
     refresh=False,
 ):
-    """Request table definition from bcdc and replicate in postgres"""
+    """Request table definition from bcdc and replicate in postgres
+
+    Deprecated, see https://github.com/bcgov/bcdata_py/blob/main/postgresql.md
+    """
+    # log the notice so it is visible (bcdata suppresses python warnings on import),
+    # and also raise a DeprecationWarning for tools that look for one
+    _log_deprecation()
+    warnings.warn(DEPRECATION_MESSAGE, DeprecationWarning, stacklevel=2)
     if schema_only and append:
         raise ValueError("Options schema_only and append are not compatible")
 
