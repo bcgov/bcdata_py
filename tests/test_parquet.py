@@ -379,22 +379,19 @@ def test_object_store_output_creates_no_directories(tmp_path, monkeypatch):
     assert copied["dst"] == "bucket/a/b/nested.parquet"
 
 
-def test_large_integers_tracked():
-    """whole numbers of 2**53 or more cannot be held exactly in float64"""
-    from bcdata.wfs import Columns
+def test_integers_beyond_float64_fail():
+    """numbers are read as float64, which holds whole numbers exactly only up to 2**53"""
+    from bcdata.wfs import MAX_INTEGER, Columns
 
-    columns = Columns({"properties": {"BIG": "decimal", "SMALL": "decimal"}})
-    columns.arrays([{"BIG": 2**53, "SMALL": 1}, {"BIG": 5, "SMALL": True}])
-    assert columns.large_integers == {"BIG"}
-    assert "big" not in columns.integer_columns()
-
-    # above 2**53 (positive or negative), pyarrow can't convert to float64 exactly: the
-    # values are rounded rather than failing the download
+    assert MAX_INTEGER == 2**53 == 9_007_199_254_740_992
+    # the largest is accepted, and is an integer column
     columns = Columns({"properties": {"BIG": "decimal"}})
-    big = columns.arrays([{"BIG": 2**53 + 1}, {"BIG": -(2**53 + 1)}, {"BIG": 7}, {"BIG": None}])[0]
-    assert big.to_pylist() == [float(2**53 + 1), float(-(2**53 + 1)), 7.0, None]
-    assert columns.large_integers == {"BIG"}
-    assert "big" not in columns.integer_columns()
+    columns.arrays([{"BIG": MAX_INTEGER}, {"BIG": -MAX_INTEGER}, {"BIG": None}])
+    assert "big" in columns.integer_columns()
+    # one more fails the download, with the column and value named
+    for value in (MAX_INTEGER + 1, -(MAX_INTEGER + 1)):
+        with pytest.raises(ValueError, match=f"column big holds the whole number {value}"):
+            Columns({"properties": {"BIG": "decimal"}}).arrays([{"BIG": value}])
 
 
 def test_compression_level():
