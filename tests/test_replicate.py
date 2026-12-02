@@ -11,8 +11,10 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import duckdb
 import geopandas as gpd
 import obstore
+import pandas as pd
 import pyarrow
 import pyarrow.parquet as pq
 import pytest
@@ -164,6 +166,18 @@ def test_bundled_config_is_valid():
 def test_config_errors(toml, message):
     with pytest.raises(replicate.ConfigError, match=message):
         replicate.load_config(toml, table_metadata=TABLE_METADATA)
+
+
+def test_key_config_generated_key_column():
+    # a key of attribute columns is their values, readable; a key with the geometry is
+    # hashed
+    table = "whse_test.hashed"
+    values = replicate.key_config(table, {"schedule": "weekly", "hash_columns": ["a", "b"]}, {})
+    assert values == replicate.KeyConfig(replicate.VALUE_KEY, ["a", "b"], [])
+    with_geometry = replicate.key_config(
+        table, {"schedule": "weekly", "hash_columns": ["a", "geometry"]}, {}
+    )
+    assert with_geometry.column == replicate.HASH_KEY
 
 
 def test_is_due():
@@ -434,30 +448,34 @@ def test_key_type_change_keeps_log(dest, download):
     download.data[TABLE] = gdf([1, 2], ["a", "d"])
     assert replicate.run(dest, config, now=NOW + timedelta(days=14), **kwargs) == {}
     rows = changes(dest, TABLE)
-    assert [r["key_column"] for r in rows] == ["id", "id", replicate.HASH_KEY]
+    assert [r["key_column"] for r in rows] == ["id", "id", replicate.VALUE_KEY]
     assert [r["rekeyed"] for r in rows] == [False, False, True]
     assert rows[1]["updated_keys"] == ["2"]
-    assert len(rows[2]["inserted_keys"]) == len(rows[2]["deleted_keys"]) == 1
+    assert (rows[2]["inserted_keys"], rows[2]["deleted_keys"]) == (['["d"]'], ['["c"]'])
     log_schema = read_table(dest, TABLE, "changes.parquet").schema
     assert log_schema.field("updated_keys").type == pyarrow.list_(pyarrow.string())
 
 
 def test_rekey(dest, download, caplog):
-    # editing hash_columns changes every generated key: refused without rekey
+    # editing hash_columns changes every generated key: once keys are logged, refused
+    # without rekey
     download.data = {HASHED: gdf([1, 2], ["a", "b"])}
     run(dest, download, tables=[HASHED])
+    download.data[HASHED] = gdf([1, 2], ["a", "x"])
+    run(dest, download, now=NOW + timedelta(days=7), tables=[HASHED])
+    assert changes(dest, HASHED)[-1]["inserted_keys"]
     edited = {HASHED: {**CONFIG[HASHED], "hash_columns": ["name"]}}
     kwargs = {"download": download, "table_metadata": TABLE_METADATA, "tables": [HASHED]}
     download.data[HASHED] = gdf([1, 2], ["a", "c"])
-    failures = replicate.run(dest, edited, now=NOW + timedelta(days=7), **kwargs)
+    failures = replicate.run(dest, edited, now=NOW + timedelta(days=14), **kwargs)
     assert "RekeyError" in failures[HASHED]
     assert "rekey = true" in failures[HASHED]
-    assert len(changes(dest, HASHED)) == 1
-    assert read_gdf(dest, HASHED, f"{HASHED}.parquet")["name"].tolist() == ["a", "b"]
+    assert len(changes(dest, HASHED)) == 2
+    assert read_gdf(dest, HASHED, f"{HASHED}.parquet")["name"].tolist() == ["a", "x"]
 
     # accepted with rekey: the diff uses the new key for both files
     edited[HASHED]["rekey"] = True
-    assert replicate.run(dest, edited, now=NOW + timedelta(days=7), **kwargs) == {}
+    assert replicate.run(dest, edited, now=NOW + timedelta(days=14), **kwargs) == {}
     row = changes(dest, HASHED)[-1]
     assert row["rekeyed"]
     assert row["hash_columns"] == ["name"]
@@ -465,7 +483,7 @@ def test_rekey(dest, download, caplog):
 
     # left set once the key is logged: a warning, not a rekey
     download.data[HASHED] = gdf([1, 2], ["a", "d"])
-    assert replicate.run(dest, edited, now=NOW + timedelta(days=14), **kwargs) == {}
+    assert replicate.run(dest, edited, now=NOW + timedelta(days=21), **kwargs) == {}
     assert not changes(dest, HASHED)[-1]["rekeyed"]
     assert "rekey is set but the key is unchanged" in caplog.text
 
@@ -562,12 +580,66 @@ def test_metadata_change_checks_key(dest, download):
     # a metadata row records the key too, so a key edit still needs rekey
     download.data = {HASHED: gdf([1, 2], ["a", "b"])}
     run(dest, download, tables=[HASHED])
+    download.data[HASHED] = gdf([1, 2], ["a", "x"])
+    run(dest, download, now=NOW + timedelta(days=7), tables=[HASHED])
     download.metadata[HASHED] = {"description": "edited"}
     edited = {HASHED: {**CONFIG[HASHED], "hash_columns": ["name"]}}
     kwargs = {"download": download, "table_metadata": TABLE_METADATA, "tables": [HASHED]}
-    failures = replicate.run(dest, edited, now=NOW + timedelta(days=7), **kwargs)
+    failures = replicate.run(dest, edited, now=NOW + timedelta(days=14), **kwargs)
     assert "RekeyError" in failures[HASHED]
-    assert len(changes(dest, HASHED)) == 1
+    assert len(changes(dest, HASHED)) == 2
+
+
+def test_key_change_before_keys_logged(dest, download):
+    # a key change with only the initial row logged (no keys) needs no rekey
+    download.data = {HASHED: gdf([1, 2], ["a", "b"])}
+    run(dest, download, tables=[HASHED])
+    edited = {HASHED: {**CONFIG[HASHED], "hash_columns": ["name"]}}
+    kwargs = {"download": download, "table_metadata": TABLE_METADATA, "tables": [HASHED]}
+    download.data[HASHED] = gdf([1, 2], ["a", "c"])
+    assert replicate.run(dest, edited, now=NOW + timedelta(days=7), **kwargs) == {}
+    row = changes(dest, HASHED)[-1]
+    assert not row["rekeyed"]
+    assert (row["key_column"], row["hash_columns"]) == (replicate.VALUE_KEY, ["name"])
+    assert (row["inserted_keys"], row["deleted_keys"]) == (['["c"]'], ['["b"]'])
+
+
+def test_value_keys(dest, download):
+    # a key generated from attribute columns is logged as readable values: a JSON array
+    # of the key columns, the same as DuckDB's json_array()
+    table = "whse_test.values"
+    config = {table: {"schedule": "weekly", "hash_columns": ["id", "name"]}}
+    kwargs = {"download": download, "table_metadata": {table: {}}, "tables": [table]}
+    download.data = {table: gdf([1, 2, 3], ["a", "b", "c"], values=[1.0, 2.0, 3.0])}
+    assert replicate.run(dest, config, now=NOW, **kwargs) == {}
+    download.data[table] = gdf([1, 2, 4], ["a", "b", 'd "q"'], values=[1.0, 2.5, 4.0])
+    assert replicate.run(dest, config, now=NOW + timedelta(days=7), **kwargs) == {}
+    row = changes(dest, table)[-1]
+    assert row["key_column"] == replicate.VALUE_KEY
+    assert row["updated_keys"] == ['[2,"b"]']
+    assert row["deleted_keys"] == ['[3,"c"]']
+    assert row["inserted_keys"] == ['[4,"d \\"q\\""]']
+    with duckdb.connect() as con:
+        assert (
+            con.sql("SELECT json_array(4, 'd \"q\"')").fetchall()[0][0] == (row["inserted_keys"][0])
+        )
+
+
+def test_key_values():
+    # the same JSON whatever type bcdata inferred for a numeric column, and dates as ISO
+    import datetime
+
+    ints = pd.Series([1, 2, None], dtype="Int64")
+    floats = pd.Series([1.0, 2.0, None])
+    assert replicate._key_values(ints) == replicate._key_values(floats) == [1, 2, None]
+    assert replicate._key_values(pd.Series([2.5])) == [2.5]
+    dates = pd.Series([datetime.date(2026, 12, 1), None], dtype=object)
+    assert replicate._key_values(dates) == ["2026-12-01", None]
+    df = gdf([1, 1], ["a", "a"])
+    with pytest.raises(ValueError, match="repeat the key values"):
+        replicate.add_value_key(df, ["id", "name"], allow_duplicates=False)
+    keys = replicate.add_value_key(df, ["id", "name"], allow_duplicates=True)[replicate.VALUE_KEY]
+    assert keys.tolist() == ['[1,"a"]', '[1,"a"]']
 
 
 def test_hash_changed_data_unchanged(dest, download):
