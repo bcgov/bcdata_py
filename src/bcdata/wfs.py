@@ -96,6 +96,11 @@ RETRY_POLICY = {"attempts": 8, "timeout": 600, "wait_initial": 5, "wait_max": 60
 # a connected server that stops responding.
 REQUEST_TIMEOUT = (30, 65)
 
+# numeric columns are read as float64, which holds whole numbers exactly only up to
+# +/-2**53 = 9,007,199,254,740,992: larger values (from 9,007,199,254,740,993) fail the
+# download rather than being silently rounded
+MAX_INTEGER = 2**53
+
 # one requests.Session per thread (sessions are not guaranteed to be thread safe)
 _sessions = threading.local()
 
@@ -319,9 +324,6 @@ class Columns:
         # ...and at least one value has been seen (with no values, nothing
         # supports an integer type - eg an empty layer - so stay float64)
         self.has_values = set()
-        # numeric columns holding whole numbers too large for float64 to represent
-        # exactly (>= 2**53) - these are written as float64, so values are rounded
-        self.large_integers = set()
 
     def arrow_type(self, name):
         wfs_type = self.types[name]
@@ -355,18 +357,14 @@ class Columns:
             if wfs_type == "decimal":
                 if c not in self.has_values and any(v is not None for v in values):
                     self.has_values.add(c)
-                large = [
-                    isinstance(v, int) and not isinstance(v, bool) and abs(v) >= 2**53
-                    for v in values
-                ]
-                if any(large):
-                    self.large_integers.add(c)
-                    # pyarrow refuses to convert integers above 2**53 to float64 (they
-                    # can't be held exactly): convert them here, rounding as documented
-                    values = [float(v) if big else v for v, big in zip(values, large, strict=True)]
-                if c in self.integral and not all(
-                    v is None or (isinstance(v, int) and abs(v) < 2**53) for v in values
-                ):
+                for v in values:
+                    if isinstance(v, int) and abs(v) > MAX_INTEGER:
+                        raise ValueError(
+                            f"column {self.names[c]} holds the whole number {v}, beyond "
+                            f"+/-{MAX_INTEGER:,} (2**53), the largest that float64 holds "
+                            "exactly - bcdata does not support such values"
+                        )
+                if c in self.integral and not all(v is None or isinstance(v, int) for v in values):
                     self.integral.discard(c)
             elif wfs_type == "date":
                 values = [parse_date(v) for v in values]
@@ -394,14 +392,6 @@ class Columns:
                 value = json.dumps(value)
             typed[self.names[c]] = value
         return typed
-
-    def log_large_integers(self, table):
-        if self.large_integers:
-            log.warning(
-                f"{table}: column(s) {sorted(self.names[c] for c in self.large_integers)} "
-                "hold whole numbers of 2**53 or more, which are written as float64 and so "
-                "are rounded"
-            )
 
 
 class BCWFS:
@@ -856,7 +846,6 @@ def _typed_gdf(WFS, table, urls, lowercase=False, promote_to_multi=False):
             properties = [f["properties"] for f in features]
             pages.append(pa.RecordBatch.from_arrays(columns.arrays(properties), schema=page_schema))
             geoms.append(parse_geometries(features)[0])
-    columns.log_large_integers(table)
     # integer columns are known once every page has been seen
     data = pa.Table.from_batches(pages, schema=page_schema).cast(pa.schema(columns.fields()))
     df = data.to_pandas(types_mapper={pa.int64(): pd.Int64Dtype()}.get)

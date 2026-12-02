@@ -481,7 +481,6 @@ def to_parquet(
                 writer.write_batch(pa.RecordBatch.from_arrays(arrays, schema=staging_schema))
                 n_features += len(features)
         log.info(f"Downloaded {n_features} features from {table}")
-        columns.log_large_integers(table)
 
         with duckdb.connect(config={"temp_directory": os.path.join(tmpdir, "duckdb")}) as con:
             if check:
