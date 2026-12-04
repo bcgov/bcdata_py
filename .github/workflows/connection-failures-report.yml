@@ -1,0 +1,106 @@
+name: Connection failures report
+
+# Weekly summary of the connection-failures artifacts the tests and validate-tables
+# workflows upload from each job (.github/scripts/connection-failures.sh, kept 90
+# days): requests retried because a connection was refused, reset or timed out, or
+# got a 429/5xx response. Connections from GitHub-hosted runners to BC government
+# servers are at times blocked for minutes (#264). Shows this week against
+# last week, retried requests by host and kind of failure, jobs with retries per /24
+# range of runner IPs, and each job with retries. Reports only: never fails because
+# of what it finds, and no data is fine.
+#
+# Adapted from bcgov/actions-openshift's probe-runner-report.yml
+# (bcgov/actions-openshift#93, Apache-2.0). Shared with bcgov/bc2parquet.
+
+on:
+  schedule:
+    - cron: '43 16 * * 1'  # Mondays 16:43 UTC
+  workflow_dispatch:
+
+permissions:
+  actions: read
+
+jobs:
+  report:
+    name: Report
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download connection-failures from the past 14 days
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          SINCE="$(date -u -d '14 days ago' +%Y-%m-%dT%H:%M:%SZ)"
+          mkdir -p results
+          # "<run id> <artifact name>" of each artifact
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" \
+            --jq ".artifacts[] | select(.expired | not)
+              | select(.name | startswith(\"connection-failures-\"))
+              | select(.created_at >= \"${SINCE}\") | \"\(.workflow_run.id) \(.name)\"" \
+            | sort -u > artifacts.txt
+          echo "connection-failures artifacts since ${SINCE}: $(wc -l < artifacts.txt)"
+          while read -r RUN NAME; do
+            gh run download "${RUN}" -R "${GITHUB_REPOSITORY}" -n "${NAME}" -D "results/${RUN}-${NAME}" \
+              || echo "::warning::Could not download ${NAME} from run ${RUN}"
+          done < artifacts.txt
+
+      - name: Report
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          FILES=(results/*/connection-failures.json)
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            printf '## Connection failures\n\nNo data yet: no connection-failures artifacts from the past 14 days.\n' \
+              | tee -a "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          jq -rs --arg since "$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg runs "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs" '
+            def range24: if (.runner_ip | test("^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$"))
+              then (.runner_ip | split(".")[0:3] | join(".")) + ".0/24" else "unknown" end;
+            def retried: map(select(.requests | length > 0));
+            def requests: [.[].requests[]];
+            # "<requests> this week | <requests> last week" for a host and failure
+            def count($jobs; $h; $f): $jobs | requests | map(select(.host == $h and .failure == $f)) | length;
+
+            (map(select(.timestamp >= $since))) as $this
+            | (map(select(.timestamp < $since))) as $last
+            | (requests | map([.host, .failure]) | unique) as $kinds
+            | (group_by(range24) | map({range: (.[0] | range24), jobs: length, retried: (retried | length)})
+                | sort_by(-.retried, .range)) as $ranges
+
+            | "## Connection failures",
+              "",
+              "Jobs from \(map(.timestamp) | min) to \(map(.timestamp) | max). This week means since \($since).",
+              "",
+              "| | This week | Last week |",
+              "|---|---|---|",
+              "| Jobs | \($this | length) | \($last | length) |",
+              "| Jobs with retried requests | \($this | retried | length) | \($last | retried | length) |",
+              "| Retried requests | \($this | requests | length) | \($last | requests | length) |",
+              "",
+              "### Retried requests by host and failure",
+              "",
+              (if ($kinds | length) > 0 then
+                "| Host | Failure | This week | Last week |",
+                "|---|---|---|---|",
+                ($kinds[] | "| \(.[0]) | \(.[1]) | \(count($this; .[0]; .[1])) | \(count($last; .[0]; .[1])) |")
+              else "No request was retried." end),
+              "",
+              "### Jobs with retried requests per /24 runner IP range (14 days)",
+              "",
+              "| Range | Jobs | With retried requests |",
+              "|---|---|---|",
+              ($ranges[] | "| \(.range) | \(.jobs) | \(.retried) |"),
+              "",
+              (if (retried | length) > 0 then
+                "### Jobs with retried requests (14 days)",
+                "",
+                "| Run | Workflow / job | Runner IP | Requests | First | Last | Hosts |",
+                "|---|---|---|---|---|---|---|",
+                (retried | sort_by(.timestamp) | reverse[]
+                  | "| [\(.run_id)](\($runs)/\(.run_id)/attempts/\(.run_attempt)) | \(.workflow) / \(.job) | \(.runner_ip) | \(.requests | length) | \(.requests | map(.time) | min) | \(.requests | map(.time) | max) | \(.requests | map(.host) | unique | join(", ")) |")
+              else empty end)
+          ' "${FILES[@]}" | tee -a "${GITHUB_STEP_SUMMARY}"

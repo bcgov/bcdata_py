@@ -3,6 +3,7 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
+    '.github/workflows/connection-failures-report.yml': []
     '.github/workflows/release.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
@@ -12,9 +13,11 @@ workflows:
         - 'sigstore/gh-action-sigstore-python@v3.5.0'
     '.github/workflows/tests.yml':
         - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
         - 'astral-sh/setup-uv@v10.4.0'
     '.github/workflows/validate-tables.yml':
         - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
         - 'astral-sh/setup-uv@v10.4.0'
     '.github/workflows/verify-lockfile.yml':
         - 'actions/checkout@v7.0.1'
