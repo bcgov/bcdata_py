@@ -172,7 +172,10 @@ primary_key = "og_road_segment_permit_id"
 primary_key = "admin_area_sid"
 
 ["whse_tantalis.ta_crown_tenures_svw"]
-primary_key = "objectid"
+# objectid is unique but appears to be regenerated when the source is refreshed
+# (contiguous from 1 on 2026-12-03): fine for paging one download, never as a
+# persistent identifier
+sort_key = "objectid"
 
 ["whse_tantalis.ta_park_ecores_pa_svw"]
 primary_key = "admin_area_sid"
