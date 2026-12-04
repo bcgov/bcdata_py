@@ -1,5 +1,6 @@
 # bcdata 
 
+[![Lifecycle:Maturing](https://img.shields.io/badge/Lifecycle-Maturing-007EC6)](https://github.com/bcgov/repomountie/blob/master/doc/lifecycle-badges.md)
 [![Actions Status](https://github.com/bcgov/bcdata_py/actions/workflows/tests.yml/badge.svg)](https://github.com/bcgov/bcdata_py/actions?query=workflow%3Atests)
 [![pypi](https://img.shields.io/pypi/v/bcdata.svg)](https://pypi.python.org/pypi/bcdata/)
 
