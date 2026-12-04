@@ -6,6 +6,7 @@ on:
     branches: [ main]
     paths:
       - '.github/workflows/tests.yml'
+      - '.pre-commit-config.yaml'
       - 'uv.lock'
       - 'pyproject.toml'
       - 'src/bcdata/**'
@@ -14,6 +15,7 @@ on:
     branches: [ main ]
     paths:
       - '.github/workflows/tests.yml'
+      - '.pre-commit-config.yaml'
       - 'uv.lock'
       - 'pyproject.toml'
       - 'src/bcdata/**'
@@ -25,16 +27,16 @@ permissions:
 jobs:
   lint:
     runs-on: ubuntu-latest
-    name: Lint with ruff
+    name: pre-commit
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0  # setuptools_scm needs full history/tags to derive the version
+          persist-credentials: false
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.0
-      # ruff version pinned here should match the rev in .pre-commit-config.yaml
-      - name: Check lint rules
-        run: uvx ruff@0.16.3 check .
-      - name: Check formatting
-        run: uvx ruff@0.16.3 format --check .
+      - name: Run pre-commit hooks
+        run: uvx pre-commit run --all-files
 
   test:
     runs-on: ubuntu-latest
@@ -56,6 +58,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0  # setuptools_scm needs full history/tags to derive the version
+          persist-credentials: false
 
       # one Python version only, to limit requests to DataBC: the oldest supported
       # (requires-python), as development runs on the newest
@@ -65,7 +68,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: uv sync --extra test
+        run: uv sync --locked --extra test
 
       # record the runner's IP, to check whether refused connections follow runner IPs
       # (#264). Same lookup as bcgov/actions-openshift's runner reachability probe
