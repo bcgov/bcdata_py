@@ -146,7 +146,7 @@ def bc2pg(
                 geometry_type = geometry_type + "Z"
 
         # if geometry type is still not populated try the last request
-        # (in case all entrys with geom are near the bottom)
+        # (in case all entries with geom are near the bottom)
         if not geometry_type and urls[-1] != urls[0]:
             df_temp = WFS.request_features(
                 url=urls[-1],

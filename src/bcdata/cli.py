@@ -554,6 +554,6 @@ def bc2pg(
         if timestamp:
             db.log(schema_target, table)
 
-    # do not notify of data load completion when no data load has occured
+    # do not notify of data load completion when no data load has occurred
     if not schema_only:
         log.info(f"Load of {dataset} to {out_table} in {db_url} complete")
