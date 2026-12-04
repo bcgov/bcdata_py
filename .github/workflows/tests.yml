@@ -81,12 +81,30 @@ jobs:
       # (RETRY_POLICY). The time limit stops a runner that is blocked for the whole
       # job from waiting through every test's retries.
       # log_cli shows warnings (eg each retried request and its cause) as they happen,
-      # even for tests that pass; --durations lists where the time went (#264)
+      # even for tests that pass, in the CLI's LOG_FORMAT (which the connection failures
+      # step reads); --durations lists where the time went (#264). The output is also
+      # kept in tests.log for that step
       - name: Run tests
         timeout-minutes: 45
         run: >-
           uv run pytest -v -rxXs --durations=10
           -o log_cli=true -o log_cli_level=WARNING
-          -o log_cli_format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+          -o log_cli_format="%(asctime)s:%(levelname)s:%(name)s: %(message)s"
+          -o log_cli_date_format="%Y-%m-%d %H:%M:%S"
+          2>&1 | tee tests.log; exit "${PIPESTATUS[0]}"
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+
+      # requests retried (refused, reset or timed out connections, 429/5xx responses):
+      # counted in the job summary, and kept as an artifact (#264)
+      - name: Connection failures
+        if: always() && hashFiles('tests.log') != ''
+        run: bash .github/scripts/connection-failures.sh tests.log
+
+      - name: Upload connection failures
+        if: always() && hashFiles('connection-failures.json') != ''
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: connection-failures-${{ github.job }}
+          path: connection-failures.json
+          retention-days: 90

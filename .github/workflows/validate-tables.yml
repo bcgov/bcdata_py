@@ -69,11 +69,27 @@ jobs:
       - name: Validate table metadata
         run: |
           set +e
-          uv run python scripts/validate_tables.py --report report-tables.md
-          status=$?
+          # the log is kept for the connection failures step
+          uv run python scripts/validate_tables.py --report report-tables.md 2>&1 \
+            | tee validate.log
+          status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then
             exit "$status"
           fi
+
+      # requests retried (refused, reset or timed out connections, 429/5xx responses):
+      # counted in the job summary, and kept as an artifact (#264)
+      - name: Connection failures
+        if: always() && hashFiles('validate.log') != ''
+        run: bash .github/scripts/connection-failures.sh validate.log
+
+      - name: Upload connection failures
+        if: always() && hashFiles('connection-failures.json') != ''
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: connection-failures-${{ github.job }}
+          path: connection-failures.json
+          retention-days: 90
 
       # the check writes its report only if it found problems
       - name: Combine reports
