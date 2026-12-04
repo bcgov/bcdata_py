@@ -82,8 +82,8 @@ columns get no comments.
           -nln $TABLE -a_srs EPSG:3005 -lco GEOMETRY_NAME=geom \
           -lco FID=$(bcdata info $TABLE --primary-key --lowercase)
 
-Tables in the [GeoParquet mirror](replicate/README.md) can be loaded straight from it,
-without querying DataBC: `ogr2ogr` reads the file over https. The mirror's
+Tables in the GeoParquet mirror of BC data (maintained with bc2parquet) can be loaded
+straight from it, without querying DataBC: `ogr2ogr` reads the file over https. The mirror's
 [manifest](https://nrs.objectstore.gov.bc.ca/pksfbm/bcdata/manifest.json) lists its tables,
 their geometry types, and when each was last checked.
 
@@ -119,7 +119,7 @@ and the geometry type, from the values it downloads. (A file written with `--cou
 no data: its integer columns, including any integer primary key, become `FLOAT8`, and the
 geometry is a generic `GEOMETRY`.)
 
-For a table in the [GeoParquet mirror](replicate/README.md), read the mirror file instead
+For a table in the [GeoParquet mirror](https://nrs.objectstore.gov.bc.ca/pksfbm/bcdata/manifest.json), read the mirror file instead
 of downloading the table. GDAL fetches only the parts of the file that describe it (eg about
 90 KB of the 1.8 MB national parks file):
 
