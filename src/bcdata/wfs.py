@@ -245,10 +245,10 @@ def _parse_table_names(capabilities):
 def _parse_schema(complex_type):
     """Return the schema of a table from the xsd:complexType describing it.
 
-    {"properties": {column: xsd type}, "required": [non-nillable columns],
-     "geometry": geometry type, "geometry_column": column}
+    {"properties": {column: xsd type}, "geometry": geometry type,
+     "geometry_column": column}
     """
-    schema = {"properties": {}, "required": [], "geometry": None}
+    schema = {"properties": {}, "geometry": None}
     for element in complex_type.iter(XSD + "element"):
         name = element.get("name")
         data_type = element.get("type")
@@ -263,8 +263,6 @@ def _parse_schema(complex_type):
             schema["geometry_column"] = name
         else:
             schema["properties"][name] = data_type
-        if element.get("nillable", "false") == "false":
-            schema["required"].append(name)
     return schema
 
 
@@ -299,7 +297,6 @@ def select_columns(table, schema, columns):
     return {
         **schema,
         "properties": {c: t for c, t in schema["properties"].items() if c in wanted},
-        "required": [c for c in schema["required"] if c in wanted or c in geometry_names],
     }
 
 

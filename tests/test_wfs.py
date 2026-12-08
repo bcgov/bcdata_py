@@ -242,13 +242,11 @@ def test_select_columns():
     """Selected columns in any case, in schema order; the geometry may be named"""
     schema = {
         "properties": {"A": "string", "B": "decimal", "C": "date"},
-        "required": ["A", "C", "SHAPE"],
         "geometry": "Point",
         "geometry_column": "SHAPE",
     }
     selected = bcdata.wfs.select_columns("T", schema, ["c", "a", "geometry", "Shape"])
     assert list(selected["properties"]) == ["A", "C"]
-    assert selected["required"] == ["A", "C", "SHAPE"]
     assert selected["geometry_column"] == "SHAPE"
     assert bcdata.wfs.select_columns("T", schema, None) is schema
     assert list(bcdata.wfs.select_columns("T", schema, [])["properties"]) == []
@@ -506,7 +504,6 @@ def test_request_schemas_describes_tables_in_one_request():
     assert m.last_request.qs["typenames"] == ["a.points,b.areas"]
     assert schemas["A.POINTS"] == {
         "properties": {"ID": "decimal"},
-        "required": ["ID"],
         "geometry": "Point",
         "geometry_column": "SHAPE",
     }
