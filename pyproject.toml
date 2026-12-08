@@ -37,6 +37,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = [
+  "jsonschema",
   "pytest",
   "pre-commit",
   "requests-mock"
@@ -50,7 +51,7 @@ Homepage = "https://github.com/smnorris/bcdata"
 Issues = "https://github.com/smnorris/bcdata"
 
 [tool.setuptools.package-data]
-bcdata = ["table_metadata.toml"]
+bcdata = ["table_metadata.toml", "schemas/*.json"]
 
 [tool.setuptools_scm]
 write_to = "src/bcdata/_version.py"
