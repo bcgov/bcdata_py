@@ -660,8 +660,8 @@ class BCWFS:
     def get_sortkey(self, table):
         """Check data for unique columns available for sorting paged requests"""
         columns = list(self.get_schema(table)["properties"].keys())
-        # use sort key if one is recorded in the bundled table metadata
-        sort_key = bcdata.table_metadata.get(table.lower(), {}).get("sort_key")
+        # use the request sort key if one is recorded in the bundled table metadata
+        sort_key = bcdata.table_metadata.get(table.lower(), {}).get("request_sort_key")
         if sort_key:
             return sort_key.upper()
         # otherwise use known primary key if it is present in the bundled table metadata
