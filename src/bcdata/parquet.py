@@ -26,6 +26,8 @@ with an earlier file by reading only the file footers:
 - schema_hash: column names and types
 - content_hash: the schema plus every value of every row, in output order
 
+schema_hash and ContentHasher define how they are computed, so other writers of the
+same format (eg bc2parquet, for tables read from files) compute them alike.
 Both depend only on the data, not on how the file is written (row group size,
 compression, arrow memory layout) or on other metadata such as the download time.
 Geometries are hashed as the WKB shapely produces, so an upgrade that changed WKB
@@ -39,6 +41,10 @@ license (title and url) and publisher. None of these affect the hashes, so a
 catalogue edit alone leaves content_hash unchanged. The record's last-modified
 date is not included: it changes with edits to fields not written here (eg
 contacts or tags), so a copy of a file would look changed when it is not.
+
+The "bcdata" metadata is described by a JSON Schema shipped with the package:
+importlib.resources.files("bcdata") / "schemas" / "footer.schema.json". Other writers
+may add their own fields.
 """
 
 import hashlib
@@ -128,8 +134,15 @@ def _hilbert_keys(geoms, present):
     return keys
 
 
-def _schema_hash(fields):
-    """sha256 of output column names and types"""
+def schema_hash(fields):
+    """The schema_hash of a file with these fields: "sha256:" and the sha256 of the
+    JSON list of [name, type] pairs, the type as pyarrow names it (str(field.type)),
+    except the geometry column's, which is "geometry(wkb,EPSG:3005)" (its arrow type
+    carries the CRS as PROJJSON, which can differ in form for the same CRS).
+
+    Parameters:
+        fields: the file's columns, in order (a pyarrow schema or list of fields)
+    """
     canonical = [
         [f.name, f"geometry(wkb,EPSG:{SRID})" if f.name == GEOMETRY_COLUMN else str(f.type)]
         for f in fields
@@ -137,15 +150,30 @@ def _schema_hash(fields):
     return "sha256:" + hashlib.sha256(json.dumps(canonical).encode()).hexdigest()
 
 
-class _ContentHasher:
-    """Hash every value of every column, independent of how rows are chunked.
+class ContentHasher:
+    """Compute a file's content_hash: a hash of its schema_hash and every value of every
+    column, in row order, independent of how the rows are split into tables or row
+    groups.
 
-    Each column is reduced to canonical byte streams - validity (one byte per
-    row), then either fixed width values or variable width lengths and data -
-    and each stream is hashed incrementally, so the result is the same however
-    the rows are split into tables/row groups, and however arrow lays them out
-    in memory. Null slots are filled with a fixed value so their (undefined)
-    contents do not matter.
+    Each column is reduced to canonical byte streams - validity (one byte per row),
+    then either fixed width values or variable width lengths and data - and each
+    stream is hashed incrementally, so the result is the same however the rows are
+    split, and however arrow lays them out in memory. Null slots are filled with a
+    fixed value so their (undefined) contents do not matter.
+
+    Columns may be strings, binary (eg WKB geometries, including geoarrow extension
+    types, hashed as their storage), integers, floats or booleans, or dates, times
+    and timestamps, which are hashed as their integer values (booleans as one byte).
+    Other types raise TypeError.
+
+    A change to how values are hashed changes the content_hash of existing files, so
+    it is a breaking change to the file format.
+
+    Usage:
+        hasher = ContentHasher(schema_hash(fields), fields)
+        for table in tables:  # pyarrow Tables (or RecordBatches) holding the fields
+            hasher.update(table)
+        content_hash = hasher.hexdigest()
     """
 
     def __init__(self, schema_hash, fields):
@@ -160,8 +188,11 @@ class _ContentHasher:
         self.streams[key].update(data)
 
     def update(self, table):
+        """Hash the next rows (a pyarrow Table or RecordBatch with every field)"""
         for name in self.names:
-            arr = table.column(name).combine_chunks()
+            arr = table.column(name)
+            if isinstance(arr, pa.ChunkedArray):
+                arr = arr.combine_chunks()
             if isinstance(arr.type, pa.ExtensionType):
                 arr = arr.storage
             self._update(name, "valid", arr.is_valid().to_numpy(zero_copy_only=False).tobytes())
@@ -170,8 +201,12 @@ class _ContentHasher:
                 arr = arr.cast(pa.large_string()).fill_null("")
             elif pa.types.is_binary(t) or pa.types.is_large_binary(t) or pa.types.is_binary_view(t):
                 arr = arr.cast(pa.large_binary()).fill_null(b"")
-            elif pa.types.is_date32(t):
+            elif pa.types.is_date32(t) or pa.types.is_time32(t):
                 arr = arr.cast(pa.int32()).fill_null(0)
+            elif pa.types.is_timestamp(t) or pa.types.is_date64(t) or pa.types.is_time64(t):
+                arr = arr.cast(pa.int64()).fill_null(0)
+            elif pa.types.is_boolean(t):
+                arr = arr.cast(pa.int8()).fill_null(0)
             elif pa.types.is_integer(t) or pa.types.is_floating(t):
                 arr = arr.fill_null(0)
             else:
@@ -189,6 +224,7 @@ class _ContentHasher:
                 self._update(name, "values", arr.to_numpy(zero_copy_only=False).tobytes())
 
     def hexdigest(self):
+        """The content_hash of the rows hashed so far ("sha256:" and the hex digest)"""
         h = hashlib.sha256(self.schema_hash.encode())
         for name in self.names:
             for kind in ("valid", "values", "lengths", "data"):
@@ -508,8 +544,8 @@ def to_parquet(
                 )
             )
             final_schema = pa.schema(final_fields).with_metadata(schema_metadata)
-            provenance["schema_hash"] = _schema_hash(final_fields)
-            hasher = _ContentHasher(provenance["schema_hash"], final_fields)
+            provenance["schema_hash"] = schema_hash(final_fields)
+            hasher = ContentHasher(provenance["schema_hash"], final_fields)
 
             select = ", ".join(_quote(f.name) for f in final_fields)
             relation = con.sql(

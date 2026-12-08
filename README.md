@@ -346,6 +346,46 @@ Load data to PostgreSQL with `ogr2ogr`, from files written by `bcdata parquet`, 
 `bcdata cat` stream, or the [GeoParquet mirror](https://nrs.objectstore.gov.bc.ca/pksfbm/bcdata/manifest.json): see
 [postgresql.md](postgresql.md). (`bcdata bc2pg` is deprecated.)
 
+## GeoParquet file metadata
+
+Files written by `bcdata parquet` (`bcdata.to_parquet`) carry a `bcdata` key in their
+footer: the source table, the query, the feature count, the download time, the primary
+key, the table and column descriptions and catalogue record from the BC Data Catalogue,
+and two hashes for comparing downloads without reading the data:
+
+- `schema_hash`: the column names and types
+- `content_hash`: the schema and every value of every row, in file order
+
+Read it with pyarrow:
+
+```python
+import json
+import pyarrow.parquet as pq
+
+footer = json.loads(pq.read_metadata("airports.parquet").metadata[b"bcdata"])
+```
+
+The footer is described by a JSON Schema,
+[`footer.schema.json`](src/bcdata/schemas/footer.schema.json), shipped with the package.
+Other writers of the same format may add their own fields. To find it:
+
+```python
+from importlib.resources import files
+
+path = files("bcdata") / "schemas" / "footer.schema.json"
+```
+
+For other writers of the format (eg bc2parquet), `bcdata.parquet.schema_hash` and
+`bcdata.parquet.ContentHasher` define how the hashes are computed:
+
+```python
+from bcdata.parquet import ContentHasher, schema_hash
+
+hasher = ContentHasher(schema_hash(table.schema), table.schema)
+hasher.update(table)  # call once per chunk of rows, in file order
+content_hash = hasher.hexdigest()
+```
+
 ## Projections / CRS
 
 All data are as supplied from the server by default: BC Albers / `EPSG:3005`. 

@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bcgov/bcdata_py/blob/main/src/bcdata/schemas/footer.schema.json",
+  "title": "bcdata parquet footer",
+  "description": "The JSON value of the \"bcdata\" key in the footer (file key/value metadata) of a GeoParquet file written by bcdata.to_parquet, or by another writer of the same format (eg bc2parquet's file sources). Writers may add their own fields.",
+  "type": "object",
+  "required": [
+    "source",
+    "feature_count",
+    "downloaded",
+    "primary_key",
+    "columns_selected",
+    "description",
+    "comments",
+    "columns",
+    "catalogue",
+    "schema_hash",
+    "content_hash"
+  ],
+  "properties": {
+    "source": {
+      "description": "The source table's name, lowercase (eg whse_imagery_and_base_maps.gsr_airports_svw)",
+      "type": "string",
+      "minLength": 1
+    },
+    "feature_count": {
+      "description": "The number of rows written",
+      "type": "integer",
+      "minimum": 0
+    },
+    "downloaded": {
+      "description": "When the data was read from the source (UTC, ISO 8601, to the second)",
+      "type": "string",
+      "format": "date-time"
+    },
+    "primary_key": {
+      "description": "The primary key column, or null if not known (or not written)",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "columns_selected": {
+      "description": "The columns selected (as written), or null if every column was written",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "description": {
+      "description": "The table's description, from its BC Data Catalogue record",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "comments": {
+      "description": "The table's comments, from its BC Data Catalogue record",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "columns": {
+      "description": "Each column's description (column name: description), from the BC Data Catalogue record. Empty if not known",
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "catalogue": {
+      "description": "The table's BC Data Catalogue record, or null if none was found",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "title",
+            "url",
+            "license",
+            "publisher"
+          ],
+          "properties": {
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "url": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "license": {
+              "type": "object",
+              "required": [
+                "title",
+                "url"
+              ],
+              "properties": {
+                "title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "publisher": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "schema_hash": {
+      "description": "sha256 of the column names and types, as bcdata.parquet.schema_hash computes it",
+      "$ref": "#/$defs/sha256"
+    },
+    "content_hash": {
+      "description": "sha256 of the schema and every value of every row in file order, as bcdata.parquet.ContentHasher computes it",
+      "$ref": "#/$defs/sha256"
+    },
+    "source_url": {
+      "description": "(bcdata.to_parquet) The WFS service url",
+      "type": "string"
+    },
+    "query": {
+      "description": "(bcdata.to_parquet) The CQL filter, or null",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "bounds": {
+      "description": "(bcdata.to_parquet) The bounds filter (xmin, ymin, xmax, ymax), or null",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "number"
+      },
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "bounds_crs": {
+      "description": "(bcdata.to_parquet) The CRS of bounds, or null when there are no bounds",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "count": {
+      "description": "(bcdata.to_parquet) The maximum number of features requested, or null",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "bcdata_version": {
+      "description": "(bcdata.to_parquet) The version of bcdata that wrote the file",
+      "type": "string"
+    },
+    "integer_columns_inferred": {
+      "description": "(bcdata.to_parquet) Columns written as int64 because every value downloaded was a whole number (WFS schemas only declare \"number\")",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  }
+}

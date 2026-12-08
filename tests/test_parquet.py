@@ -1,4 +1,5 @@
 import json
+from importlib.resources import files
 
 import duckdb
 import geopandas as gpd
@@ -270,9 +271,9 @@ def _hash_table():
 
 def _content_hash(chunks, schema):
 
-    from bcdata.parquet import _ContentHasher, _schema_hash
+    from bcdata.parquet import ContentHasher, schema_hash
 
-    hasher = _ContentHasher(_schema_hash(schema), list(schema))
+    hasher = ContentHasher(schema_hash(schema), list(schema))
     for chunk in chunks:
         hasher.update(chunk)
     return hasher.hexdigest()
@@ -306,14 +307,153 @@ def test_content_hash_detects_changes():
 def test_schema_hash():
     import pyarrow as pa
 
-    from bcdata.parquet import _schema_hash
+    from bcdata.parquet import schema_hash
 
     _, schema, _ = _hash_table()
-    assert _schema_hash(schema) == _schema_hash(pa.schema(list(schema)))
-    assert _schema_hash(schema) != _schema_hash(
+    assert schema_hash(schema) == schema_hash(pa.schema(list(schema)))
+    assert schema_hash(schema) != schema_hash(
         pa.schema([pa.field("ID", pa.float64())] + list(schema)[1:])
     )
-    assert _schema_hash(schema) != _schema_hash(pa.schema(list(schema)[:-2] + list(schema)[-1:]))
+    assert schema_hash(schema) != schema_hash(pa.schema(list(schema)[:-2] + list(schema)[-1:]))
+
+
+def test_hashes_unchanged():
+    """the hashes of the types WFS tables have are those earlier releases computed, so
+    existing files keep their content_hash (a change here changes every file's hash)"""
+    from bcdata.parquet import schema_hash
+
+    _, schema, table = _hash_table()
+    assert schema_hash(schema) == (
+        "sha256:70609fb8a8d833e33fd06e1d7889630b1096db1a1e14623aaac3dfd0780e3500"
+    )
+    assert _content_hash([table], schema) == (
+        "sha256:d8d93009c38335796f383d68a1a2c03797e67a36b6c5a92a8ba889713daa3011"
+    )
+
+
+def test_content_hash_temporal_and_boolean():
+    """timestamp, time, date64 and boolean columns are hashed as their integer values"""
+    import datetime
+
+    import pyarrow as pa
+
+    n = 50
+    ts = [
+        None if i % 4 == 0 else datetime.datetime(2020, 1, 1, i % 24, tzinfo=datetime.UTC)
+        for i in range(n)
+    ]
+    arrays = {
+        "ts": pa.array(ts, pa.timestamp("ms")),
+        "ts_tz": pa.array(ts, pa.timestamp("us", tz="UTC")),
+        "t32": pa.array([None if i % 3 == 0 else i * 1000 for i in range(n)], pa.time32("ms")),
+        "t64": pa.array([None if i % 3 == 0 else i * 10**6 for i in range(n)], pa.time64("us")),
+        "d64": pa.array([None if i % 5 == 0 else i * 86400000 for i in range(n)], pa.date64()),
+        "flag": pa.array([None if i % 6 == 0 else i % 2 == 0 for i in range(n)]),
+    }
+    table = pa.table(arrays)
+    whole = _content_hash([table], table.schema)
+    assert whole == _content_hash([table.slice(0, 17), table.slice(17)], table.schema)
+    flags = table.column("flag").to_pylist()
+    flags[1] = not flags[1]
+    changed = table.set_column(5, "flag", pa.array(flags))
+    assert _content_hash([changed], table.schema) != whole
+    # a null is not the same as the fill value (False / 0)
+    flags[1], flags[0] = False, False
+    assert _content_hash([table.set_column(5, "flag", pa.array(flags))], table.schema) != whole
+
+
+def test_content_hash_unsupported_type():
+    import pyarrow as pa
+
+    table = pa.table({"l": pa.array([[1], [2]])})
+    with pytest.raises(TypeError):
+        _content_hash([table], table.schema)
+
+
+# --- footer JSON Schema ---
+
+FOOTER_SCHEMA = files("bcdata") / "schemas" / "footer.schema.json"
+
+
+def _footer_schema():
+    return json.loads(FOOTER_SCHEMA.read_text(encoding="utf-8"))
+
+
+def _validate_footer(footer):
+    import jsonschema
+
+    jsonschema.validate(
+        footer,
+        _footer_schema(),
+        format_checker=jsonschema.Draft202012Validator.FORMAT_CHECKER,
+    )
+
+
+def _footer(**changes):
+    footer = {
+        "source": "whse_example.example_table",
+        "feature_count": 2,
+        "downloaded": "2026-01-01T00:00:00+00:00",
+        "primary_key": "id",
+        "columns_selected": None,
+        "description": "A table",
+        "comments": None,
+        "columns": {"id": "The id", "name": None},
+        "catalogue": {
+            "title": "Example",
+            "url": "https://catalogue.data.gov.bc.ca/dataset/example",
+            "license": {"title": "Open Government Licence - British Columbia", "url": None},
+            "publisher": "Example publisher",
+        },
+        "schema_hash": "sha256:" + "0" * 64,
+        "content_hash": "sha256:" + "f" * 64,
+    }
+    footer.update(changes)
+    return footer
+
+
+def test_footer_schema():
+    import jsonschema
+
+    assert FOOTER_SCHEMA.is_file()
+    jsonschema.Draft202012Validator.check_schema(_footer_schema())
+    _validate_footer(_footer())
+    # other writers' fields are allowed
+    _validate_footer(_footer(source_table="FWA_STREAM_NETWORKS_SP", partition="BULK"))
+    _validate_footer(_footer(catalogue=None, columns={}, primary_key=None))
+    for bad in (
+        {"content_hash": "abc"},
+        {"feature_count": -1},
+        {"bounds": [1, 2, 3]},
+        {"catalogue": {"title": "no license"}},
+    ):
+        with pytest.raises(jsonschema.ValidationError):
+            _validate_footer(_footer(**bad))
+    footer = _footer()
+    del footer["schema_hash"]
+    with pytest.raises(jsonschema.ValidationError):
+        _validate_footer(footer)
+
+
+def test_footer_valid(airports):
+    # live: the footer to_parquet writes matches the schema
+    _validate_footer(json.loads(pq.read_metadata(airports).metadata[b"bcdata"]))
+
+
+def test_footer_valid_filtered(tmp_path):
+    # live: with every optional to_parquet field set, and no features
+    out = tmp_path / "filtered.parquet"
+    bcdata.to_parquet(
+        AIRPORTS_TABLE,
+        str(out),
+        query=NO_MATCH_QUERY,
+        bounds=(1000000, 400000, 1200000, 600000),
+        count=5,
+        columns=["AIRPORT_NAME"],
+    )
+    footer = json.loads(pq.read_metadata(out).metadata[b"bcdata"])
+    assert footer["bounds"] and footer["query"] and footer["columns_selected"]
+    _validate_footer(footer)
 
 
 def test_hashes_in_metadata(airports, tmp_path):
