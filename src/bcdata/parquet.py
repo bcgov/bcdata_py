@@ -330,6 +330,7 @@ def to_parquet(
     compression="zstd",
     compression_level=None,
     check=True,
+    columns=None,
 ):
     """Download a DataBC WFS layer and write it to a GeoParquet 2.0 file.
 
@@ -352,6 +353,9 @@ def to_parquet(
             differs from the count reported by WFS, or the primary key (when
             known) has duplicates - either indicates features were missed or
             repeated during paging. Nothing is written if a check fails.
+        columns: the columns to write (any case), or None for all of them. Only these
+            are requested, written and hashed. The geometry is always written. If the
+            primary key isn't among them, the download isn't checked for duplicate keys
 
     Returns the output path.
     """
@@ -363,7 +367,8 @@ def to_parquet(
     table = WFS.validate_name(dataset)
     if not out_path:
         out_path = table.lower() + ".parquet"
-    wfs_schema = WFS.get_schema(table)
+    wfs_schema = WFS.get_schema(table, columns)
+    selected = columns
     columns = Columns(wfs_schema)
 
     # count expected features independently of how requests are paged
@@ -393,6 +398,7 @@ def to_parquet(
         count=n_expected,
         sortby=sortby,
         check_count=False,
+        columns=selected,
     )
 
     # catalogue metadata is nice to have, do not fail the download without it
@@ -470,6 +476,8 @@ def to_parquet(
                 "bounds": list(bounds) if bounds else None,
                 "bounds_crs": bounds_crs if bounds else None,
                 "count": count,
+                # the columns selected (as written), or None for all
+                "columns_selected": None if selected is None else list(columns.names.values()),
                 "feature_count": n_features,
                 "downloaded": datetime.now(tz=UTC).isoformat(timespec="seconds"),
                 "bcdata_version": bcdata.__version__,

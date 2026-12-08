@@ -238,6 +238,51 @@ def test_get_data_sortby():
     assert data["features"][0]["properties"]["AIRPORT_NAME"] == "100 Mile House Airport"
 
 
+def test_select_columns():
+    """Selected columns in any case, in schema order; the geometry may be named"""
+    schema = {
+        "properties": {"A": "string", "B": "decimal", "C": "date"},
+        "geometry": "Point",
+        "geometry_column": "SHAPE",
+    }
+    selected = bcdata.wfs.select_columns("T", schema, ["c", "a", "geometry", "Shape"])
+    assert list(selected["properties"]) == ["A", "C"]
+    assert selected["geometry_column"] == "SHAPE"
+    assert bcdata.wfs.select_columns("T", schema, None) is schema
+    assert list(bcdata.wfs.select_columns("T", schema, [])["properties"]) == []
+    with pytest.raises(ValueError, match="T has no columns D"):
+        bcdata.wfs.select_columns("T", schema, ["a", "d"])
+    with pytest.raises(TypeError):
+        bcdata.wfs.select_columns("T", schema, "a")
+
+
+def test_get_data_columns():
+    # live: only the selected columns, and the geometry. The sort column is returned
+    # by the WFS whether or not it is selected, and dropped
+    data = bcdata.get_data(
+        AIRPORTS_TABLE, count=3, columns=["airport_name", "locality"], sortby="SEQUENCE_ID"
+    )
+    for feature in data["features"]:
+        assert sorted(feature["properties"]) == ["AIRPORT_NAME", "LOCALITY"]
+        assert feature["geometry"]["type"] == "Point"
+
+
+def test_get_data_columns_gdf():
+    gdf = bcdata.get_data(
+        AIRPORTS_TABLE, count=3, columns=["AIRPORT_NAME"], as_gdf=True, lowercase=True
+    )
+    assert list(gdf.columns) == ["airport_name", "geometry"]
+    assert gdf.crs == "EPSG:3005"
+
+
+def test_define_requests_columns():
+    urls = bcdata.wfs.BCWFS().define_requests(
+        AIRPORTS_TABLE, count=1, check_count=False, columns=["locality", "airport_name"]
+    )
+    # in schema order, with the geometry
+    assert "propertyName=AIRPORT_NAME%2CLOCALITY%2CSHAPE" in urls[0]
+
+
 def test_cql_filter():
     data = bcdata.get_data(
         AIRPORTS_TABLE,
@@ -459,7 +504,6 @@ def test_request_schemas_describes_tables_in_one_request():
     assert m.last_request.qs["typenames"] == ["a.points,b.areas"]
     assert schemas["A.POINTS"] == {
         "properties": {"ID": "decimal"},
-        "required": ["ID"],
         "geometry": "Point",
         "geometry_column": "SHAPE",
     }
@@ -573,7 +617,7 @@ def test_typed_gdf(monkeypatch):
         "page1": [_point_feature(ID=1, SCORE=None, NAME=None, SURVEYED="2025-08-20Z")],
         "page2": [_point_feature(ID=2, SCORE=3, NAME="a", SURVEYED=None)],
     }
-    monkeypatch.setattr(WFS, "get_schema", lambda table: schema)
+    monkeypatch.setattr(WFS, "get_schema", lambda table, columns=None: schema)
     monkeypatch.setattr(WFS, "_request_featurecollection", lambda url: {"features": pages[url]})
     gdf = bcdata.wfs._typed_gdf(WFS, "A.TABLE", ["page1", "page2"], lowercase=True)
     assert {c: str(t) for c, t in gdf.dtypes.items()} == {

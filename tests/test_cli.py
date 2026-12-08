@@ -91,6 +91,49 @@ def test_cat():
     assert len(result.output.split("\n")) == expected_count + 1
 
 
+def test_cat_columns():
+    runner = CliRunner()
+    result = runner.invoke(
+        cli,
+        [
+            "cat",
+            AIRPORTS_TABLE,
+            "--query",
+            TERRACE_QUERY,
+            "--columns",
+            "airport_name",
+            "-s",
+            "SEQUENCE_ID",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    feature = json.loads(result.output)
+    assert list(feature["properties"]) == ["AIRPORT_NAME"]
+    assert feature["geometry"]["type"] == "Point"
+
+
+def test_dump_columns():
+    runner = CliRunner()
+    result = runner.invoke(
+        cli,
+        [
+            "dump",
+            AIRPORTS_TABLE,
+            "--query",
+            TERRACE_QUERY,
+            "--columns",
+            "airport_name,locality",
+            "-l",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    features = json.loads(result.output)["features"]
+    assert features[0]["properties"] == {
+        "airport_name": "Terrace (Northwest Regional) Airport",
+        "locality": "Terrace",
+    }
+
+
 def test_cat_query():
     runner = CliRunner()
     result = runner.invoke(cli, ["cat", AIRPORTS_TABLE, "--query", TERRACE_QUERY])

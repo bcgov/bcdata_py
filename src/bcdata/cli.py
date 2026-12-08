@@ -80,6 +80,23 @@ bounds_opt = click.option(
 )
 
 
+def columns_handler(ctx, param, value):
+    """Split a comma-separated list of column names (None: every column)"""
+    if value is None:
+        return None
+    return [c.strip() for c in value.split(",") if c.strip()]
+
+
+# no short flag: -c is --count
+columns_opt = click.option(
+    "--columns",
+    default=None,
+    callback=columns_handler,
+    help="Comma-separated names of the columns to request (default all). The geometry "
+    "is always included",
+)
+
+
 lowercase_opt = click.option(
     "--lowercase", "-l", is_flag=True, help="Write column/properties names as lowercase"
 )
@@ -187,6 +204,7 @@ def info(dataset, indent, meta_member, lowercase, verbose, quiet):
     default="EPSG:3005",
 )
 @click.option("--sortby", "-s", help="Name of sort field")
+@columns_opt
 @lowercase_opt
 @click.option(
     "--promote-to-multi",
@@ -209,6 +227,7 @@ def dump(
     bounds,
     bounds_crs,
     sortby,
+    columns,
     lowercase,
     promote_to_multi,
     typed,
@@ -221,6 +240,7 @@ def dump(
       $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw
       $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw --query "AIRPORT_NAME='Victoria Harbour (Shoal Point) Heliport'"
       $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw --bounds xmin ymin xmax ymax
+      $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw --columns airport_name,locality
     """
     verbosity = verbose - quiet
     configure_logging(verbosity)
@@ -232,6 +252,7 @@ def dump(
         bounds=bounds,
         bounds_crs=bounds_crs,
         sortby=sortby,
+        columns=columns,
         lowercase=lowercase,
         promote_to_multi=promote_to_multi,
         # if typed option is true, the data must be processed as_gdf prior to dumping
@@ -268,6 +289,7 @@ def dump(
 @indent_opt
 @compact_opt
 @click.option("--sortby", "-s", help="Name of sort field")
+@columns_opt
 @lowercase_opt
 @click.option(
     "--promote-to-multi",
@@ -293,6 +315,7 @@ def cat(
     indent,
     compact,
     sortby,
+    columns,
     lowercase,
     promote_to_multi,
     typed,
@@ -315,7 +338,7 @@ def cat(
     table = bcdata.validate_name(dataset)
     WFS = bcdata.wfs.BCWFS()
     if typed:
-        columns = bcdata.wfs.Columns(WFS.get_schema(table), lowercase=lowercase)
+        column_types = bcdata.wfs.Columns(WFS.get_schema(table, columns), lowercase=lowercase)
     for url in WFS.define_requests(
         table,
         query=query,
@@ -323,16 +346,17 @@ def cat(
         bounds=bounds,
         bounds_crs=bounds_crs,
         sortby=sortby,
+        columns=columns,
     ):
         featurecollection = WFS.request_features(
             url=url,
-            # with --typed, columns names the properties (lowercased if asked for)
+            # with --typed, column_types names the properties (lowercased if asked for)
             lowercase=lowercase and not typed,
             promote_to_multi=promote_to_multi,
         )
         for feat in featurecollection["features"]:
             if typed:
-                feat["properties"] = columns.json_properties(feat["properties"])
+                feat["properties"] = column_types.json_properties(feat["properties"])
             click.echo(json.dumps(feat, **dump_kwds))
 
 
@@ -363,6 +387,7 @@ def cat(
     default="EPSG:3005",
 )
 @click.option("--sortby", "-s", help="Name of sort field (defaults to the table's sort key)")
+@columns_opt
 @click.option(
     "--row-group-size",
     default=50000,
@@ -386,6 +411,7 @@ def parquet(
     bounds,
     bounds_crs,
     sortby,
+    columns,
     row_group_size,
     no_check,
     verbose,
@@ -416,6 +442,7 @@ def parquet(
             bounds_crs=bounds_crs,
             count=count,
             sortby=sortby,
+            columns=columns,
             row_group_size=row_group_size,
             check=not no_check,
         )
