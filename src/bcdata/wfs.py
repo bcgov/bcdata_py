@@ -13,7 +13,7 @@ import warnings
 import xml.etree.ElementTree as ET
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import geopandas as gpd
 import numpy as np
@@ -276,6 +276,31 @@ GEOMETRY_COLUMN = "geometry"
 
 # WFS DescribeFeatureType types that are not written (binary CAD annotations etc)
 SKIP_TYPES = ["hexBinary", "base64Binary"]
+
+
+def select_columns(table, schema, columns):
+    """Return a copy of a table schema with only the columns named in columns.
+
+    Names are matched in any case. The geometry is always kept, so it may be named
+    (by its WFS name, or as GEOMETRY_COLUMN) or not. Columns keep the schema's order.
+    columns=None returns the schema unchanged.
+    """
+    if columns is None:
+        return schema
+    if isinstance(columns, str):
+        raise TypeError(f"columns must be a list of column names, not a string: {columns!r}")
+    geometry_names = {GEOMETRY_COLUMN.upper()}
+    if schema.get("geometry_column"):
+        geometry_names.add(schema["geometry_column"].upper())
+    wanted = {c.upper() for c in columns} - geometry_names
+    unknown = sorted(wanted - set(schema["properties"]))
+    if unknown:
+        raise ValueError(f"{table} has no columns {', '.join(unknown)}")
+    return {
+        **schema,
+        "properties": {c: t for c, t in schema["properties"].items() if c in wanted},
+        "required": [c for c in schema["required"] if c in wanted or c in geometry_names],
+    }
 
 
 def parse_date(value):
@@ -550,8 +575,20 @@ class BCWFS:
         return int(ET.fromstring(r.text).attrib["numberMatched"])
 
     def _request_featurecollection(self, url, silent=False):
-        """Submit a getfeature request to DataBC WFS and return feature collection"""
-        return self._request(url, silent=silent).json()
+        """Submit a getfeature request to DataBC WFS and return feature collection.
+
+        For a request that selects columns (propertyName), features have only those
+        properties: the WFS also returns the column a request is sorted by, whether
+        or not it is selected.
+        """
+        featurecollection = self._request(url, silent=silent).json()
+        selected = parse_qs(urlsplit(url).query).get("propertyName")
+        if selected:
+            keep = set(selected[0].split(","))
+            for feature in featurecollection.get("features", []):
+                properties = feature.get("properties") or {}
+                feature["properties"] = {k: v for k, v in properties.items() if k in keep}
+        return featurecollection
 
     def build_bounds_filter(self, query, bounds, bounds_crs, geom_column):
         """The bbox param shortcut is mutually exclusive with CQL_FILTER,
@@ -619,8 +656,9 @@ class BCWFS:
         # copies, so a caller changing a schema does not change it for later callers
         return {table: copy.deepcopy(_schemas[table]) for table in tables}
 
-    def get_schema(self, table):
-        return self._get_schemas([table])[table]
+    def get_schema(self, table, columns=None):
+        """A table's schema, with only the given columns if any (see select_columns)"""
+        return select_columns(table, self._get_schemas([table])[table], columns)
 
     def get_sortkey(self, table):
         """Check data for unique columns available for sorting paged requests"""
@@ -666,9 +704,13 @@ class BCWFS:
         count=None,
         sortby=None,
         check_count=True,
+        columns=None,
     ):
         """Translate provided parameters into a list of WFS request URLs required
         to download the dataset as specified
+
+        columns: the columns to request (any case), or None for all of them. The
+        geometry is always requested.
 
         References:
         - http://www.opengeospatial.org/standards/wfs
@@ -678,9 +720,13 @@ class BCWFS:
         # validate the table name
         table = self.validate_name(dataset)
 
-        # get name of the geometry column
-        schema = self.get_schema(table)
+        # get name of the geometry column (and check the columns asked for exist)
+        schema = self.get_schema(table, columns)
         geom_column = schema["geometry_column"]
+        # without the geometry in propertyName, the WFS returns no geometries
+        property_names = None
+        if columns is not None:
+            property_names = ",".join(list(schema["properties"]) + [geom_column])
 
         # find out how many records are in the table
         if count is None and check_count is False:
@@ -731,6 +777,8 @@ class BCWFS:
             }
             if sortby:
                 request["sortby"] = sortby.upper()
+            if property_names:
+                request["propertyName"] = property_names
             if query or bounds:
                 request["CQL_FILTER"] = self.build_bounds_filter(
                     query=query,
@@ -798,11 +846,14 @@ def get_data(
     as_gdf=False,
     lowercase=False,
     promote_to_multi=False,
+    columns=None,
 ):
     """Request features from DataBC WFS, returning GeoJSON featurecollection or geodataframe
 
     A geodataframe's column types are set from the table schema (see _typed_gdf).
     GeoJSON is returned as DataBC sends it, eg dates are strings like '2025-08-20Z'.
+    columns: the columns to request (any case), or None for all of them. The geometry
+    is always included.
     """
     WFS = BCWFS()
     table = WFS.validate_name(dataset)
@@ -813,9 +864,17 @@ def get_data(
         bounds_crs=bounds_crs,
         count=count,
         sortby=sortby,
+        columns=columns,
     )
     if as_gdf:
-        return _typed_gdf(WFS, table, urls, lowercase=lowercase, promote_to_multi=promote_to_multi)
+        return _typed_gdf(
+            WFS,
+            table,
+            urls,
+            lowercase=lowercase,
+            promote_to_multi=promote_to_multi,
+            columns=columns,
+        )
     data = {"type": "FeatureCollection", "features": []}
     for url in urls:
         featurecollection = WFS.request_features(
@@ -828,7 +887,7 @@ def get_data(
     return data
 
 
-def _typed_gdf(WFS, table, urls, lowercase=False, promote_to_multi=False):
+def _typed_gdf(WFS, table, urls, lowercase=False, promote_to_multi=False, columns=None):
     """Request features and return them as a GeoDataFrame, with column types set from
     the table schema as to_parquet sets them (see Columns), rather than guessed
     by geopandas from the values in each page.
@@ -837,7 +896,7 @@ def _typed_gdf(WFS, table, urls, lowercase=False, promote_to_multi=False):
     nulls (pandas would otherwise make them float64, as plain int64 cannot hold nulls).
     Dates are datetime.date values, as when reading a bcdata parquet file.
     """
-    columns = Columns(WFS.get_schema(table), lowercase=lowercase)
+    columns = Columns(WFS.get_schema(table, columns), lowercase=lowercase)
     page_schema = pa.schema(columns.page_fields())
     pages, geoms = [], []
     for url in urls:

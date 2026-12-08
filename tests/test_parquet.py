@@ -103,6 +103,26 @@ def test_cli(tmp_path):
     assert len(gpd.read_parquet(out)) == 1
 
 
+def test_cli_columns(tmp_path):
+    out = tmp_path / "terrace.parquet"
+    runner = CliRunner()
+    result = runner.invoke(
+        cli,
+        [
+            "parquet",
+            AIRPORTS_TABLE,
+            "--query",
+            TERRACE_QUERY,
+            "--columns",
+            "airport_name, locality",
+            "-o",
+            str(out),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert list(gpd.read_parquet(out).columns) == ["airport_name", "locality", "geometry"]
+
+
 NO_MATCH_QUERY = "AIRPORT_NAME='no such airport'"
 
 
@@ -324,6 +344,19 @@ def test_single_request_is_sorted(tmp_path, monkeypatch):
     bcdata.to_parquet(AIRPORTS_TABLE, str(tmp_path / "airports.parquet"))
     assert len(urls) == 1
     assert "sortby=" in urls[0]
+
+
+def test_columns(airports, tmp_path):
+    # live: only the selected columns are written and hashed, and recorded
+    out = tmp_path / "airport_names.parquet"
+    bcdata.to_parquet(AIRPORTS_TABLE, str(out), columns=["AIRPORT_NAME", "locality"])
+    assert pq.read_schema(out).names == ["airport_name", "locality", "geometry"]
+    meta = json.loads(pq.read_metadata(out).metadata[b"bcdata"])
+    assert meta["columns_selected"] == ["airport_name", "locality"]
+    every = json.loads(pq.read_metadata(airports).metadata[b"bcdata"])
+    assert every["columns_selected"] is None
+    assert meta["feature_count"] == every["feature_count"]
+    assert meta["schema_hash"] != every["schema_hash"]
 
 
 def test_count_zero(tmp_path):

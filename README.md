@@ -59,13 +59,15 @@ geojson
 
 # optionally, load data as a geopandas GeoDataFrame. Column types are set from the
 # table schema, as for GeoParquet output: integers are pandas' nullable Int64 (they
-# stay integers when there are nulls) and dates are datetime.date values
+# stay integers when there are nulls) and dates are datetime.date values. Request
+# only the columns needed with columns (the geometry is always included)
 gdf = bcdata.get_data(
     'whse_imagery_and_base_maps.gsr_airports_svw',
     query="AIRPORT_NAME='Terrace (Northwest Regional) Airport'",
+    columns=["AIRPORT_NAME"],
     as_gdf=True
 )
-gdf[["AIRPORT_NAME", "geometry"]]
+gdf
                            AIRPORT_NAME                    geometry
 0  Terrace (Northwest Regional) Airport  POINT (833428.6 1055402.5)
 ```
@@ -149,6 +151,9 @@ Options:
   --indent INTEGER                Indentation level for JSON output
   --compact / --not-compact       Use compact separators (',', ':').
   -s, --sortby TEXT               Name of sort field
+  --columns TEXT                  Comma-separated names of the columns to
+                                  request (default all). The geometry is
+                                  always included
   -l, --lowercase                 Write column/properties names as lowercase
   -m, --promote-to-multi          Promote features to multipart
   --typed                         Set property types from the table schema:
@@ -171,6 +176,7 @@ Usage: bcdata dump [OPTIONS] DATASET
     $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw
     $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw --query "AIRPORT_NAME='Victoria Harbour (Shoal Point) Heliport'"
     $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw --bounds xmin ymin xmax ymax
+    $ bcdata dump whse_imagery_and_base_maps.gsr_airports_svw --columns airport_name,locality
 
 Options:
   --query TEXT                    A valid CQL or ECQL query
@@ -181,6 +187,9 @@ Options:
   --bounds-crs, --bounds_crs TEXT
                                   CRS of provided bounds
   -s, --sortby TEXT               Name of sort field
+  --columns TEXT                  Comma-separated names of the columns to
+                                  request (default all). The geometry is
+                                  always included
   -l, --lowercase                 Write column/properties names as lowercase
   -m, --promote-to-multi          Promote features to multipart
   --typed                         Set property types from the table schema:
@@ -265,6 +274,9 @@ Options:
                                   CRS of provided bounds
   -s, --sortby TEXT               Name of sort field (defaults to the table's
                                   sort key)
+  --columns TEXT                  Comma-separated names of the columns to
+                                  request (default all). The geometry is
+                                  always included
   --row-group-size INTEGER RANGE  Maximum rows per parquet row group
                                   [default: 50000; x>=1]
   --no-check                      Write even if the download fails consistency
