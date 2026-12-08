@@ -338,7 +338,7 @@ def cat(
     table = bcdata.validate_name(dataset)
     WFS = bcdata.wfs.BCWFS()
     if typed:
-        schema = bcdata.wfs.Columns(WFS.get_schema(table, columns), lowercase=lowercase)
+        column_types = bcdata.wfs.Columns(WFS.get_schema(table, columns), lowercase=lowercase)
     for url in WFS.define_requests(
         table,
         query=query,
@@ -350,13 +350,13 @@ def cat(
     ):
         featurecollection = WFS.request_features(
             url=url,
-            # with --typed, schema names the properties (lowercased if asked for)
+            # with --typed, column_types names the properties (lowercased if asked for)
             lowercase=lowercase and not typed,
             promote_to_multi=promote_to_multi,
         )
         for feat in featurecollection["features"]:
             if typed:
-                feat["properties"] = schema.json_properties(feat["properties"])
+                feat["properties"] = column_types.json_properties(feat["properties"])
             click.echo(json.dumps(feat, **dump_kwds))
 
 
