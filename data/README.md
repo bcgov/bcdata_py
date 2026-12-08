@@ -12,9 +12,9 @@ Windows). Per-table metadata, bundled with the bcdata package and loaded on impo
 (`bcdata.table_metadata`). Each entry is a table name with one or more of these fields:
 
 - `primary_key`: column that is unique, never empty, and stable across source refreshes, and
-  therefore safe to use as a record identifier. Also used to sort paged requests.
-- `sort_key`: column that is unique and never empty within one download, but may not be stable
-  across refreshes. Used only to sort paged requests.
+  therefore safe to use as a record identifier. Also used to sort WFS requests.
+- `request_sort_key`: column that is unique and never empty within one download, but may not be
+  stable across refreshes. Used only to sort WFS requests, never as an identifier.
 - `bcdc_object_name`: the table's object name in BCDC, where it differs from the WFS name.
 
 The comments at the top of the file give the full rules. After editing, check the entries

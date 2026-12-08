@@ -4,7 +4,7 @@ import tomllib
 from importlib.resources import files
 
 # fields a table entry may have - see the comments at the top of table_metadata.toml
-FIELDS = {"primary_key", "sort_key", "bcdc_object_name"}
+FIELDS = {"primary_key", "request_sort_key", "bcdc_object_name"}
 
 
 def load_table_metadata(text=None):
@@ -32,8 +32,9 @@ def load_table_metadata(text=None):
             # consumers such as bc2pg compare values to lowercased names
             if value != value.lower():
                 raise ValueError(f"{table}: {field} must be lowercase: {value}")
-        if "sort_key" in fields and fields.get("sort_key") == fields.get("primary_key"):
+        if "request_sort_key" in fields and fields["request_sort_key"] == fields.get("primary_key"):
             raise ValueError(
-                f"{table}: sort_key and primary_key are the same column, use primary_key only"
+                f"{table}: request_sort_key and primary_key are the same column, use "
+                "primary_key only"
             )
     return tables

@@ -1,7 +1,7 @@
 """Validate the table metadata against the live services.
 
 src/bcdata/table_metadata.toml (bundled with the package): checks that every table exists in
-the WFS, that each primary_key and sort_key column is present in the WFS table schema,
+the WFS, that each primary_key and request_sort_key column is present in the WFS table schema,
 and that each bcdc_object_name lets the BC Data Catalogue search find the table's
 schema. Column values are not checked for uniqueness.
 
@@ -41,7 +41,7 @@ def find_problems():
             problems.append((table, "table not available via WFS"))
             continue
         columns = {c.lower() for c in schemas[table.upper()]["properties"]}
-        for key in ("primary_key", "sort_key"):
+        for key in ("primary_key", "request_sort_key"):
             if key in fields and fields[key] not in columns:
                 problems.append((table, f"{key} `{fields[key]}` not found in table"))
         if "bcdc_object_name" in fields and not bcdata.get_table_definition(table)["schema"]:

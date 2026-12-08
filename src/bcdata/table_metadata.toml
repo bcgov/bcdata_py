@@ -10,11 +10,13 @@
 #
 #   primary_key       column that is unique, never empty, and stable across source
 #                     refreshes - safe to use as a record identifier. Also used to
-#                     sort paged requests.
-#   sort_key          column that is unique and never empty within one download, but
-#                     may not be stable across refreshes - used only to sort paged
-#                     requests, never as an identifier. Takes precedence over primary_key
-#                     for sorting; must not be the same column as primary_key.
+#                     sort WFS requests.
+#   request_sort_key  column that is unique and never empty within one download, but
+#                     may not be stable across refreshes - used only to sort WFS
+#                     requests (so pages don't overlap, and features arrive in the same
+#                     order every time), never as an identifier. Takes precedence over
+#                     primary_key for sorting; must not be the same column as
+#                     primary_key.
 #   bcdc_object_name  BC Data Catalogue object names may not match the WFS name. This is
 #                     the BCDC object name to use when it differs.
 #
@@ -87,11 +89,11 @@ primary_key = "hydrometric_station_id"
 ["whse_fish.fiss_fish_obsrvtn_pnt_sp"]
 # fish_observation_point_id is unique but is regenerated when the source is
 # refreshed: fine for paging one download, never as a persistent identifier
-sort_key = "fish_observation_point_id"
+request_sort_key = "fish_observation_point_id"
 
 ["whse_fish.fiss_lake_surveys_svw"]
 # objectid is not unique in this view, so paging by it can repeat or skip records
-sort_key = "lake_survey_id"
+request_sort_key = "lake_survey_id"
 
 ["whse_fish.fiss_stream_sample_sites_sp"]
 primary_key = "stream_sample_site_id"
@@ -175,7 +177,7 @@ primary_key = "admin_area_sid"
 # objectid is unique but appears to be regenerated when the source is refreshed
 # (contiguous from 1 on 2026-12-03): fine for paging one download, never as a
 # persistent identifier
-sort_key = "objectid"
+request_sort_key = "objectid"
 
 ["whse_tantalis.ta_park_ecores_pa_svw"]
 primary_key = "admin_area_sid"
