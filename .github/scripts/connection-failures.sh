@@ -25,6 +25,9 @@ requests="$(if [ -n "$lines" ]; then echo "$lines"; fi | while IFS= read -r line
   # bcdata's HTTP errors don't name the host: its logger does (bcdata.wfs, bcdata.bcdc)
   [ -n "$host" ] || host="$(grep -oE ':(WARNING|ERROR):[A-Za-z0-9_.]+' <<< "$line" | cut -d: -f3)"
   failure="$(grep -oE "Connection refused|Connection reset|timed out|Remote end closed|Path does not exist|Name or service not known|Network is unreachable|HTTP error: [0-9]+" <<< "$line" | head -1)"
+  # GDAL reports any failed read over HTTP (/vsicurl/) as "Path does not exist",
+  # whatever the cause: not a missing file
+  if [ "$failure" = "Path does not exist" ]; then failure="GDAL read failed"; fi
   jq -cn --arg time "${line:0:19}" --arg host "${host:-unknown}" \
     --arg failure "${failure:-other}" --arg line "$line" '$ARGS.named'
 done | jq -s .)"
