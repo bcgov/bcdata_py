@@ -386,6 +386,16 @@ hasher.update(table)  # call once per chunk of rows, in file order
 content_hash = hasher.hexdigest()
 ```
 
+and `bcdata.parquet.gdal_metadata` gives the key/value metadata GDAL reads (the primary
+key as the FID, and the table and column comments), to add to the file's schema:
+
+```python
+from bcdata.parquet import gdal_metadata
+
+metadata = gdal_metadata(fields, primary_key, column_comments, table_comment)
+schema = pa.schema(fields).with_metadata(metadata)
+```
+
 ## Projections / CRS
 
 All data are as supplied from the server by default: BC Albers / `EPSG:3005`. 

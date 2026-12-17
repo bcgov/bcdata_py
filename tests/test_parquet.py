@@ -581,17 +581,17 @@ def test_compression_level():
 def test_gdal_metadata():
     import pyarrow as pa
 
-    from bcdata.parquet import _gdal_metadata
+    from bcdata.parquet import gdal_metadata
 
     fields = [pa.field("id", pa.int64()), pa.field("code", pa.string())]
     # an integer primary key is named as GDAL's feature id (FID) column
-    assert _gdal_metadata(fields, "id") == {"gdal:schema": json.dumps({"fid": "id"})}
+    assert gdal_metadata(fields, "id") == {"gdal:schema": json.dumps({"fid": "id"})}
     # GDAL FIDs are integers: no fid for other keys, or no key
-    assert _gdal_metadata(fields, "code") == {}
-    assert _gdal_metadata(fields, None) == {}
-    assert _gdal_metadata(fields, "missing") == {}
+    assert gdal_metadata(fields, "code") == {}
+    assert gdal_metadata(fields, None) == {}
+    assert gdal_metadata(fields, "missing") == {}
     # column comments (empty ones and unknown columns left out), and the table comment
-    meta = _gdal_metadata(
+    meta = gdal_metadata(
         fields,
         "code",
         {"id": "the id", "code": None, "other": "not a column"},

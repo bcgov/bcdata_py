@@ -260,7 +260,7 @@ def _compression_level(compression, compression_level):
     return compression_level
 
 
-def _gdal_metadata(fields, primary_key, column_comments=None, table_comment=None):
+def gdal_metadata(fields, primary_key, column_comments=None, table_comment=None):
     """GDAL's key/value metadata for the parts of the bcdata metadata that GDAL uses,
     so that eg ogr2ogr to PostgreSQL sets the primary key and comments (as bc2pg did).
     The bcdata metadata stays the full record; only these items are repeated.
@@ -272,6 +272,10 @@ def _gdal_metadata(fields, primary_key, column_comments=None, table_comment=None
       keys only (the bcdata metadata records the primary key whatever its type)
     - gdal:schema "columns": each column's comment
     - gdal:metadata DESCRIPTION: the table's comment (layer description)
+
+    fields: the file's pyarrow fields. column_comments: {column name: comment}; empty
+    comments, and names that aren't among the fields, are left out. Public, so that
+    other writers of the format (eg bc2parquet) record the same keys.
 
     Returns {} if there is nothing to record."""
     metadata = {}
@@ -535,7 +539,7 @@ def to_parquet(
                 )
             }
             schema_metadata.update(
-                _gdal_metadata(
+                gdal_metadata(
                     final_fields,
                     primary_key,
                     column_comments,
