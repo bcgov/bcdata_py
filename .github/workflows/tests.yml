@@ -34,7 +34,7 @@ jobs:
           fetch-depth: 0  # setuptools_scm needs full history/tags to derive the version
           persist-credentials: false
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
       - name: Run pre-commit hooks
         run: uvx pre-commit run --all-files
 
@@ -63,7 +63,7 @@ jobs:
       # one Python version only, to limit requests to DataBC: the oldest supported
       # (requires-python), as development runs on the newest
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: '3.11'
 
